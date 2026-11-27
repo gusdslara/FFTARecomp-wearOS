@@ -30,7 +30,7 @@ A **Wear OS smartwatch** front end for **FFTARecomp**: *Final Fantasy Tactics Ad
 - **⌚ Rotary Crown / Bezel Cursor**: One crown click = one up/down step in menus, lists and abilities.
 - **🧭 Steady D-pad**: A hysteresis band keeps the cursor from jumping between two directions while your thumb rests on a diagonal.
 - **💾 Saves**: The recomp core's own save system (auto save + save slots) is used unchanged. The game also saves whenever the app leaves the screen.
-- **📲 Wi-Fi ROM Transfer (QR Code)**: Wear OS has no file picker. The watch shows a QR code: scan it with your phone and send your `.gba` over Wi-Fi. The header is checked on upload and the exact hash before recompiling.
+- **📲 ROM Transfer (Wi-Fi, Watch Network or Bluetooth)**: Wear OS has no file picker, so the watch offers three routes at once: a QR code for a phone on the same Wi-Fi, the watch's own network when there is no router (long-press the QR, or tap when there is no Wi-Fi), and the companion phone app (`:companion`) over Bluetooth. The header is checked on upload and the exact hash before recompiling.
 - **🎛️ Gamepads**: Bluetooth controllers and keyboards also work.
 
 ---
@@ -66,12 +66,21 @@ adb install -r AndroidPort/APK/FFTARecomp-wearos-arm64-preview.apk
 
 ### 3. ROM Setup
 1. Open the app on the watch: it shows a **QR code** with the transfer address.
-2. Scan it with a phone on the same Wi-Fi network and upload your `.gba`.
+2. Send your `.gba` in one of three ways:
+   - **Wi-Fi:** scan the QR with a phone on the same Wi-Fi network and upload the file.
+   - **Watch network (no router):** long-press the QR (or tap when the watch has no Wi-Fi), join the network from the first QR, then open the page from the second.
+   - **Bluetooth:** install the companion phone app (`:companion`, same application id and signing key as the watch app) on the paired phone, open it and pick the `.gba`. It switches to Wi-Fi by itself when both are on the same network.
 3. The watch checks the ROM, then recompiles it (a progress line shows each step). This happens once; later launches reuse the compiled cache.
 
 Keep the watch unlocked with the app on screen during the upload (Wear OS blocks the network for background apps).
 
-**Developer shortcut:** debug builds bundle any `.gba` placed in `AndroidPort/android/wear/dev-rom/` and import it on first launch. Build with `-PwearNoRom` to leave it out. `*.gba` files are git-ignored.
+No build (debug or release) ever carries a ROM: each player always sends their own copy.
+
+Companion phone app:
+```bash
+cd AndroidPort/android
+./gradlew :companion:assembleDebug
+```
 
 ---
 
@@ -83,9 +92,12 @@ AndroidPort/android/wear/
     WearActivity.kt        ROM import -> verify -> recompile -> game; crown, back, gamepad
     WatchControlsView.kt   round layout and cap buttons (drawn and hit-tested)
     WatchInput.kt          tap / drag / two-finger gestures, crown pulses, hysteresis D-pad
-    RomInbox.java          local HTTP server for the Wi-Fi ROM transfer
+    RomInbox.java          ROM transfer: local HTTP server, watch network, Bluetooth batches
+    RomInboxConfig.java    FFTA rules for the transfer (USA/Europe header check)
+    RomLink.java           Bluetooth link to the companion phone app (Wear Data Layer)
     RomTransferView.java   QR code screen
     Page.java              upload page served to the phone
+AndroidPort/android/companion/  phone app that sends the ROM to the watch (Bluetooth or Wi-Fi)
 ```
 The engine files (`NativeBridge.kt`, `GameSurface.kt`, `VideoPass.kt`, ...) are copied from `:app` at build time, never duplicated in git, so the watch always runs the phone's current code.
 

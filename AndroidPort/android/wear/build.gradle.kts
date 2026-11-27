@@ -64,19 +64,12 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     }
 }
 
-// Debug convenience: a ROM placed in wear/dev-rom/ (git-ignored) is bundled into debug APKs
-// and imported on first launch. Build with -PwearNoRom to get the Wi-Fi/QR transfer instead.
-val devRom = layout.buildDirectory.dir("generated/dev-rom")
-val syncDevRom = tasks.register<Sync>("syncDevRom") {
-    from(file("dev-rom")) { include("*.gba", "*.GBA"); into("devrom") }
-    into(devRom)
-}
-if (!project.hasProperty("wearNoRom")) {
-    android.sourceSets.getByName("debug").assets.srcDir(devRom)
-    tasks.named("preBuild") { dependsOn(syncDevRom) }
-}
+// No build carries a ROM (debug or release): the watch always asks the player for their own copy
+// (Wi-Fi QR, the watch's own network, or the companion phone app over Bluetooth).
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("com.google.zxing:core:3.5.3")
+    // Bluetooth ROM transfer from the companion phone app (:companion) over the Wear Data Layer.
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
 }

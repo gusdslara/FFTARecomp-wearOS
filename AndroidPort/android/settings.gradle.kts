@@ -25,4 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "FFTARecomp"
 include(":app")
 include(":wear")
+include(":companion")
  

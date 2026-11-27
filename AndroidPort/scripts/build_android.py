@@ -10,10 +10,15 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import urllib.request
 import zipfile
 
+WINDOWS = os.name == 'nt'
+HOST_TAG = 'windows-x86_64' if WINDOWS else ('darwin-x86_64' if sys.platform == 'darwin' else 'linux-x86_64')
+EXE = '.exe' if WINDOWS else ''
 ROOT = Path(__file__).resolve().parents[1]
+GRADLE = [ROOT / 'android/gradlew.bat'] if WINDOWS else ['sh', ROOT / 'android/gradlew']
 REV = '43c7708b85681a2fd4451c8a541af4494a8919b2'
 ARCHIVE_SHA256 = 'f660447b16d6e0efe27ba8a9122aa45ee950f84b574eeb8dd1e86bc8ad34c0ea'
 
@@ -25,7 +30,7 @@ def run(args, **kwargs):
 def build(sdk, ndk, native_only=False, wear=False):
     sdk = Path(sdk).resolve()
     ndk_root = sdk / 'ndk' / ndk
-    bin_dir = ndk_root / 'toolchains/llvm/prebuilt/windows-x86_64/bin'
+    bin_dir = ndk_root / 'toolchains/llvm/prebuilt' / HOST_TAG / 'bin'
     if not bin_dir.is_dir():
         raise RuntimeError(f'NDK toolchain not found: {bin_dir}')
     cache = ROOT / 'target/android-tcc'
@@ -60,15 +65,15 @@ def build(sdk, ndk, native_only=False, wear=False):
     host_cc = shutil.which('gcc') or shutil.which('clang')
     if not host_cc:
         raise RuntimeError('A host gcc or clang is required to build TinyCC c2str')
-    run([host_cc, '-DC2STR', source / 'conftest.c', '-o', cache / 'c2str.exe'])
-    run([cache / 'c2str.exe', source / 'include/tccdefs.h', source / 'tccdefs_.h'])
+    run([host_cc, '-DC2STR', source / 'conftest.c', '-o', cache / f'c2str{EXE}'])
+    run([cache / f'c2str{EXE}', source / 'include/tccdefs.h', source / 'tccdefs_.h'])
     libraries = ROOT / 'android/app/src/main/jniLibs/arm64-v8a'
     libraries.mkdir(parents=True, exist_ok=True)
-    run([bin_dir / 'clang.exe', '--target=aarch64-linux-android24', '-shared', '-fPIC', '-O2',
+    run([bin_dir / f'clang{EXE}', '--target=aarch64-linux-android24', '-shared', '-fPIC', '-O2',
          '-Wl,-z,max-page-size=16384', '-Wl,-soname,libtcc.so', '-o', libraries / 'libtcc.so',
          source / 'libtcc.c', '-ldl', '-lm'])
     env = os.environ.copy()
-    env['CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER'] = str(bin_dir / 'aarch64-linux-android24-clang.cmd')
+    env['CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER'] = str(bin_dir / ('aarch64-linux-android24-clang.cmd' if WINDOWS else 'aarch64-linux-android24-clang'))
     run(['cargo', 'build', '--release', '--locked', '-p', 'gba-android',
          '--target', 'aarch64-linux-android'], env=env)
     native = ROOT / 'target/aarch64-linux-android/release/libgba_android.so'
@@ -91,7 +96,7 @@ def build(sdk, ndk, native_only=False, wear=False):
     if native_only:
         return
     (ROOT / 'android/local.properties').write_text('sdk.dir=' + str(sdk).replace('\\', '/') + '\n')
-    run([ROOT / 'android/gradlew.bat', '-p', ROOT / 'android', ':app:assembleDebug',
+    run([*GRADLE, '-p', ROOT / 'android', ':app:assembleDebug',
          ':app:testDebugUnitTest', '--console=plain'], env=env)
     apk = ROOT / 'android/app/build/outputs/apk/debug/app-debug.apk'
     destination = ROOT / 'APK/FFTARecomp-android-arm64-preview.apk'
@@ -102,8 +107,8 @@ def build(sdk, ndk, native_only=False, wear=False):
     print(f'APK: {destination}\nSHA256: {digest}')
     if wear:
         # Wear OS front end: same native core and jniLibs, separate :wear module.
-        run([ROOT / 'android/gradlew.bat', '-p', ROOT / 'android', ':wear:assembleDebug',
-             '-PwearNoRom', '--console=plain'], env=env)
+        run([*GRADLE, '-p', ROOT / 'android', ':wear:assembleDebug',
+             '--console=plain'], env=env)
         watch = ROOT / 'APK/FFTARecomp-wearos-arm64-preview.apk'
         shutil.copy2(ROOT / 'android/wear/build/outputs/apk/debug/wear-debug.apk', watch)
         watch_digest = hashlib.sha256(watch.read_bytes()).hexdigest()
