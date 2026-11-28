@@ -62,7 +62,10 @@ jobs:
         run: cargo build --locked --release -p installer -p recomp -p ffta-play
       - name: Build TinyCC (libtcc.dll)
         shell: pwsh
-        run: python TinyCC/build.py --platform windows --cc "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin\gcc.exe"
+        run: |
+          $mingw = "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
+          $env:PATH = "$mingw;$env:PATH"   # gcc needs its own DLLs (cc1, as, ld) on PATH
+          python TinyCC/build.py --platform windows --cc "$mingw\gcc.exe"
       - name: Package
         shell: pwsh
         run: |
