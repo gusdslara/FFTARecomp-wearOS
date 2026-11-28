@@ -35,6 +35,9 @@ jobs:
           mkdir -p dist
           cp Installer/Linux/FFTAInstaller-linux-x86_64.tar.gz dist/FFTARecomp-linux-x86_64.tar.gz
           cp Installer/Linux/FFTAInstaller-SteamDeck-linux-x86_64.tar.gz dist/FFTARecomp-SteamDeck-linux-x86_64.tar.gz
+          # Ship license notices (MIT/Apache, CC0 gamedb, TinyCC LGPL source + build settings) with every package.
+          mkdir -p notices && cp -r Licenses notices/Licenses && cp TinyCC/COPYING TinyCC/README.md TinyCC/source.zip TinyCC/build.py notices/Licenses/TinyCC/
+          for f in dist/*.tar.gz; do gunzip "$f"; tar -C notices -rf "${f%.gz}" Licenses; gzip -9 "${f%.gz}"; done
       - name: Check that no game data is packaged
         run: |
           for f in dist/*.tar.gz; do
@@ -76,6 +79,9 @@ jobs:
           Copy-Item target/release/ffta-play.exe "$out/payload/FFTARecomp.exe"
           Copy-Item gamedb.sqlite "$out/payload/gamedb.sqlite"
           Copy-Item target/release/tcc/libtcc.dll "$out/payload/tcc/libtcc.dll"
+          # License notices (MIT/Apache, CC0 gamedb, TinyCC LGPL source + build settings).
+          Copy-Item -Recurse Licenses "$out/Licenses"
+          Copy-Item TinyCC/COPYING, TinyCC/README.md, TinyCC/source.zip, TinyCC/build.py "$out/Licenses/TinyCC/"
           Compress-Archive -Path "$out/*" -DestinationPath dist/FFTARecomp-windows-x86_64.zip -CompressionLevel Optimal
           Remove-Item -Recurse $out
           Expand-Archive dist/FFTARecomp-windows-x86_64.zip -DestinationPath check
