@@ -27,7 +27,7 @@ def run(args, **kwargs):
     subprocess.run([str(a) for a in args], check=True, cwd=ROOT, **kwargs)
 
 
-def build(sdk, ndk, native_only=False, wear=False):
+def build(sdk, ndk, native_only=False, wear=False, release=False):
     sdk = Path(sdk).resolve()
     ndk_root = sdk / 'ndk' / ndk
     bin_dir = ndk_root / 'toolchains/llvm/prebuilt' / HOST_TAG / 'bin'
@@ -44,7 +44,7 @@ def build(sdk, ndk, native_only=False, wear=False):
     if hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
         raise RuntimeError('TinyCC archive checksum mismatch; refusing to compile')
     source = cache / f'tinycc-{REV}'
-    if not source.is_dir():
+    if not (source / 'conftest.c').is_file():  # a cache restore can leave an incomplete tree
         with zipfile.ZipFile(io.BytesIO(data)) as files:
             for name in files.namelist():
                 target = (cache / name).resolve()
@@ -106,24 +106,34 @@ def build(sdk, ndk, native_only=False, wear=False):
     (destination.parent / 'SHA256.txt').write_text(digest + '  ' + destination.name + '\n', encoding='utf-8')
     print(f'APK: {destination}\nSHA256: {digest}')
     if wear:
-        # Wear OS front end: same native core and jniLibs, separate :wear module.
-        run([*GRADLE, '-p', ROOT / 'android', ':wear:assembleDebug',
+        # Wear OS front end: same native core and jniLibs, separate :wear module, plus the
+        # :companion phone app (same application id, so both must be signed with the same key).
+        kind = 'release' if release else 'debug'
+        task = kind.capitalize()
+        run([*GRADLE, '-p', ROOT / 'android', f':wear:assemble{task}', f':companion:assemble{task}',
              '--console=plain'], env=env)
-        watch = ROOT / 'APK/FFTARecomp-wearos-arm64-preview.apk'
-        shutil.copy2(ROOT / 'android/wear/build/outputs/apk/debug/wear-debug.apk', watch)
-        watch_digest = hashlib.sha256(watch.read_bytes()).hexdigest()
-        with open(destination.parent / 'SHA256.txt', 'a', encoding='utf-8') as sums:
-            sums.write(watch_digest + '  ' + watch.name + '\n')
-        print(f'Wear OS APK: {watch}\nSHA256: {watch_digest}')
-
+        suffix = '' if release else '-preview'
+        outputs = (
+            (f'android/wear/build/outputs/apk/{kind}/wear-{kind}.apk', f'FFTARecomp-wearos-arm64{suffix}.apk'),
+            (f'android/companion/build/outputs/apk/{kind}/companion-{kind}.apk', f'FFTARecomp-wearos-companion{suffix}.apk'),
+        )
+        for built, name in outputs:
+            out = ROOT / 'APK' / name
+            shutil.copy2(ROOT / built, out)
+            out_digest = hashlib.sha256(out.read_bytes()).hexdigest()
+            with open(destination.parent / 'SHA256.txt', 'a', encoding='utf-8') as sums:
+                sums.write(out_digest + '  ' + out.name + '\n')
+            print(f'Wear OS APK: {out}\nSHA256: {out_digest}')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--sdk', default=os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME'))
     parser.add_argument('--ndk', default='28.2.13676358')
     parser.add_argument('--native-only', action='store_true')
-    parser.add_argument('--wear', action='store_true', help='also build the Wear OS APK (:wear)')
+    parser.add_argument('--wear', action='store_true', help='also build the Wear OS APK (:wear) and its phone companion')
+    parser.add_argument('--release', action='store_true',
+                        help='build the Wear OS APKs as release (signed with -PfftaSigning / FFTA_SIGNING_PROPERTIES)')
     args = parser.parse_args()
     if not args.sdk:
         parser.error('--sdk or ANDROID_HOME/ANDROID_SDK_ROOT is required')
-    build(args.sdk, args.ndk, args.native_only, args.wear)
+    build(args.sdk, args.ndk, args.native_only, args.wear, args.release)

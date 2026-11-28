@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect release assets
+        run: |
+          mkdir -p dist
+          cp artifacts/linux/* artifacts/windows/* dist/
+          # Debug-signed APKs are never published; release-signed ones only when the secret exists.
+          if [ -d artifacts/android-signed ]; then cp artifacts/android-signed/* dist/; fi
+          ls -la dist
+      - name: Create or update the release (draft)
+        run: |
+          notes=".github/release-notes/${TAG}.md"
+          [ -f "$notes" ] || notes=/dev/null
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "FFTARecomp Wear OS ${TAG}" --notes-file "$notes" --verify-tag
+          fi
+          gh release upload "$TAG" dist/* --clobber
+      - name: SHA256SUMS over every asset of the release
+        run: |
+          mkdir -p all && cd all
+          gh release download "$TAG" --clobber
+          rm -f SHA256SUMS
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber
