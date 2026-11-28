@@ -50,7 +50,9 @@ Same prerequisites as the Android port (Rust with `aarch64-linux-android`, Pytho
 ```bash
 python scripts/build_android.py --sdk <ANDROID_SDK> --wear
 ```
-Output: `AndroidPort/APK/FFTARecomp-wearos-arm64-preview.apk`
+Output: `AndroidPort/APK/FFTARecomp-wearos-arm64-preview.apk` and `FFTARecomp-wearos-companion-preview.apk` (debug key).
+
+Release build: add `--release` and point `FFTA_SIGNING_PROPERTIES` (or Gradle `-PfftaSigning`) at a properties file with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Outputs drop the `-preview` suffix. Ready-made release-signed APKs are on the [Releases](https://github.com/gusdslara/FFTARecomp-wearOS/releases) page.
 
 Already built the native libraries? Then the module builds on its own:
 ```bash

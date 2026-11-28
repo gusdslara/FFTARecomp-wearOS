@@ -1,58 +1,160 @@
-# FFTARecomp — Wear OS Port
+<h1 align="center">FFTARecomp for Wear OS</h1>
 
 <p align="center">
-  <img src="AndroidPort/android/wear/watch_fftarecomp_demo.png" alt="FFTARecomp on Wear OS - recompiled game in an undistorted round layout with buttons in the free space" width="800">
+  <b>Final Fantasy Tactics Advance, statically recompiled to native ARM64 code on your smartwatch.</b><br>
+  No emulator. Round-screen layout, tap &amp; drag controls, rotary crown. Plus the upstream FFTARecomp installers for Windows, Linux and Steam Deck.
 </p>
 
-Fork of **[FFTARecomp](https://github.com/Jorge262007/FFTARecomp)** that brings the recompiled *Final Fantasy Tactics Advance* to **Wear OS smartwatches** with round displays. There is **no emulator**: the watch recompiles your ROM to native ARM64 code with the same Rust core and on-device TinyCC compiler as the Android port. The watch build is the **[`AndroidPort/android/wear`](AndroidPort/android/wear)** module; the rest of the tree is upstream FFTARecomp.
+<p align="center">
+  <a href="https://github.com/gusdslara/FFTARecomp-wearOS/releases/latest"><img src="https://img.shields.io/github/v/release/gusdslara/FFTARecomp-wearOS?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/gusdslara/FFTARecomp-wearOS/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/gusdslara/FFTARecomp-wearOS/build.yml?branch=main&label=build" alt="Build status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platform-Wear%20OS%20%7C%20Android%20%7C%20Windows%20%7C%20Linux%20%7C%20Steam%20Deck-blue" alt="Platforms">
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Kotlin-orange" alt="Rust and Kotlin">
+</p>
 
----
+<p align="center">
+  <img src="AndroidPort/android/wear/watch_fftarecomp_demo.png" alt="FFTARecomp on Wear OS: the recompiled game in an undistorted round layout with buttons in the free space" width="760">
+</p>
 
-## ⌚ Wear OS Highlights
+This is a fork of **[FFTARecomp](https://github.com/Jorge262007/FFTARecomp)** by Jorge Rios, which is itself built on **[gba-recomp](https://github.com/JRickey/gba-recomp)** by JRickey. The fork adds a **Wear OS front end** ([`AndroidPort/android/wear`](AndroidPort/android/wear)) and a **phone companion app** ([`AndroidPort/android/companion`](AndroidPort/android/companion)) that sends your ROM to the watch. The engine, recompiler and desktop installers are upstream FFTARecomp, rebuilt here by CI.
 
-- **⚙️ Native Recompilation on the Watch**: First launch recompiles the ROM to ARM64 on the watch; the compiled cache makes later launches go straight to the game.
-- **🖼️ Undistorted Round Layout**: The full 240×160 frame drawn as the largest 3:2 picture that fits the round glass: nothing cropped, bent or stretched.
-- **🔍 Three Screen Presets**: Tap **`M`** to cycle **Whole screen**, **Zoom** (1.15×) and **Strong zoom** (1.30×), remembered between sessions.
-- **🎮 Buttons in the Free Space**: `L` / `M` / `R` on the top cap, `B` / `>>` / `A` on the bottom cap, `SELECT` / `START` on the side crescents. No button covers a game pixel.
-- **👆 Tap & Drag Gestures**: Drag anywhere for the D-pad, quick tap = `A`, two-finger tap = `B`, hold `M` for diagonal drag on isometric battle maps, `>>` for 3× speed.
-- **⌚ Rotary Crown / Bezel Cursor**: One crown click = one step in menus, lists and abilities.
-- **📲 Wi-Fi ROM Transfer (QR Code)**: The watch shows a QR code; scan it with your phone and send your own `.gba` (USA or Europe) over Wi-Fi.
-- **📋 Requires a 64-bit Wear OS watch** (arm64-v8a, for example Galaxy Watch 7 / Ultra / 8 or Pixel Watch 3).
+> [!IMPORTANT]
+> **No game data is included.** You need your own legally obtained copy of *Final Fantasy Tactics Advance* (GBA). The recompiler turns *your* ROM into native code on *your* device. See [Legal](#%EF%B8%8F-legal).
 
-### 🛠️ Building for Wear OS
+## 📦 Downloads
+
+Grab the files from the **[latest release](https://github.com/gusdslara/FFTARecomp-wearOS/releases/latest)**. Every release ships a `SHA256SUMS` file.
+
+| File | Install on | Notes |
+| --- | --- | --- |
+| `FFTARecomp-wearos-arm64.apk` | Wear OS watch (64-bit) | The game. Package `com.fftarecomp.port.wear`. |
+| `FFTARecomp-wearos-companion.apk` | Android phone paired with the watch | Optional. Sends the ROM over Bluetooth or Wi-Fi. Same package and key as the watch app. |
+| `FFTARecomp-windows-x86_64.zip` | Windows 10/11 x64 | Upstream installer: pick your ROM, recompile, play. |
+| `FFTARecomp-linux-x86_64.tar.gz` | Linux x86_64 | Upstream installer (glibc 2.35+). |
+| `FFTARecomp-SteamDeck-linux-x86_64.tar.gz` | Steam Deck | Linux build with the **Y** port-menu shortcut. |
+
+Verify a download with `sha256sum -c SHA256SUMS --ignore-missing`.
+
+For the full **Android phone** port (play on the phone itself), use the upstream [`FFTARecomp-android-arm64.apk`](https://github.com/Jorge262007/FFTARecomp/releases/latest).
+
+## 🗺️ Platform support
+
+| Platform | Status | How |
+| --- | --- | --- |
+| ⌚ Wear OS (arm64-v8a) | ✅ This fork | Release-signed APK |
+| 📱 Android phone | ✅ Companion (ROM sender) here; full game upstream | APK |
+| 🪟 Windows x64 | ✅ Upstream code, built by this repo's CI | `.zip` installer |
+| 🐧 Linux x86_64 / Steam Deck | ✅ Upstream code, built by this repo's CI | `.tar.gz` installer |
+| 🍎 macOS | ❌ Not supported | The runtime C compiler (TinyCC) is only built for Windows (PE) and Linux/Android (ELF) targets; there is no Mach-O backend in the pinned revision. |
+| 📱 iOS / iPadOS | ❌ Not possible | The recompiler compiles code **at runtime** and loads it into executable memory. iOS forbids that for sideloaded apps (no JIT / `dlopen` of generated code without special entitlements), so no `.ipa` is offered. |
+| ⌚ 32-bit Wear OS watches | ❌ Not supported | TinyCC emits ARM64 code, so the watch needs a 64-bit userspace. |
+
+## ⌚ Wear OS
+
+- **⚙️ Native recompilation on the watch.** First launch analyzes the ROM, emits C for every ARM/Thumb block and compiles it to ARM64 with TinyCC. The compiled cache makes later launches go straight to the game.
+- **🖼️ Undistorted round layout.** The full 240×160 frame drawn as the largest 3:2 picture that fits the round glass: nothing cropped, bent or stretched.
+- **🔍 Three screen presets.** Tap **`M`** to cycle **Whole screen**, **Zoom** (1.15×) and **Strong zoom** (1.30×), remembered between sessions.
+- **🎮 Buttons in the free space.** `L` / `M` / `R` on the top cap, `B` / `>>` / `A` on the bottom cap, `SELECT` / `START` on the side crescents. No button covers a game pixel.
+- **👆 Tap & drag gestures.** Drag anywhere for the D-pad, quick tap = `A`, two-finger tap = `B`, hold `M` for diagonal drag on isometric battle maps, `>>` for 3× speed.
+- **⌚ Rotary crown / bezel.** One crown click = one step in menus, lists and abilities.
+- **📲 Three ways to send the ROM.** QR code for a phone on the same Wi-Fi, the watch's own network when there is no router, or the companion phone app over Bluetooth.
+- **🎛️ Gamepads.** Bluetooth controllers and keyboards also work.
+
+### Requirements
+
+- A Wear OS 3+ watch with a **64-bit (arm64-v8a)** userspace, for example Galaxy Watch 7 / Ultra / 8 or Pixel Watch 3.
+- About 40 MB of free storage for the ROM and the compiled cache.
+- Your own unmodified FFTA ROM, **USA** (`AFXE`) or **Europe** (`AFXP`). The Japanese release is not supported by the recompiler.
+
+### Install
+
+1. On the watch, enable **Developer options → ADB debugging** and **Debug over Wi-Fi**.
+2. From a computer on the same network:
+   ```bash
+   adb connect <WATCH_IP>:<PORT>
+   adb install FFTARecomp-wearos-arm64.apk
+   ```
+   (Apps such as *Wear Installer* or *Bugjaeger* can do the same from a phone.)
+3. Optional: install `FFTARecomp-wearos-companion.apk` on the paired phone for Bluetooth transfer.
+4. Open the app on the watch, send your `.gba` (QR / watch network / companion), and wait for the one-time recompilation.
+
+Keep the watch unlocked with the app on screen during the upload (Wear OS blocks the network for background apps).
+
+> [!NOTE]
+> **Upgrading from an older build?** Builds before `v3.1-wear.1` were signed with a debug key. Android refuses to update an app signed with a different key, so **uninstall the old app once** (watch and phone companion) before installing the release. Your ROM and cache are re-created on first launch.
+
+More details: **[Wear OS README](AndroidPort/android/wear/README.md)**.
+
+## 🖥️ Desktop (Windows, Linux, Steam Deck)
+
+These are the upstream installers, built from this tree by GitHub Actions.
+
+- **Windows:** extract `FFTARecomp-windows-x86_64.zip`, run `Installer.exe`, choose your ROM and press **Recompile & Install**, then **Play**.
+- **Linux / Steam Deck** (Desktop Mode on the Deck):
+  ```bash
+  mkdir -p FFTARecomp-linux && tar -xzf FFTARecomp-linux-x86_64.tar.gz -C FFTARecomp-linux
+  cd FFTARecomp-linux && ./FFTAInstaller
+  ```
+
+> [!TIP]
+> The executables are not code-signed, so Windows SmartScreen or an antivirus may warn. Click **More info → Run anyway**, or right-click the `.zip` → **Properties** → **Unblock** before extracting.
+
+## 🔨 Building from source
+
+**Wear OS + companion** (Linux, macOS or Windows host). You need Rust with the `aarch64-linux-android` target, Python 3.9+, JDK 17, and the Android SDK with NDK `28.2.13676358`:
+
 ```bash
+rustup target add aarch64-linux-android
 cd AndroidPort
-python scripts/build_android.py --sdk <ANDROID_SDK> --wear
-adb install -r APK/FFTARecomp-wearos-arm64-preview.apk
+python3 scripts/build_android.py --sdk "$ANDROID_HOME" --wear            # debug-signed APKs in APK/
+FFTA_SIGNING_PROPERTIES=/path/to/release.properties \
+  python3 scripts/build_android.py --sdk "$ANDROID_HOME" --wear --release  # release-signed
 ```
-Full guide, controls and requirements: **[AndroidPort/android/wear/README.md](AndroidPort/android/wear/README.md)**.
+
+`release.properties` holds `storeFile`, `storePassword`, `keyAlias` and `keyPassword`; it can also be passed as `-PfftaSigning=<file>` to Gradle. Keep the keystore outside the repository. The watch and companion apps must be signed with the same key.
+
+**Desktop:** on Linux run `bash scripts/package_ffta_linux.sh`; on Windows run `.\build-all.ps1` (see [BUILDING.md](BUILDING.md)).
+
+## 🤖 CI and releases
+
+- [`build.yml`](.github/workflows/build.yml) runs on every push and pull request: Rust tests, the Linux/Steam Deck and Windows installers, and the Wear OS + companion APKs, with a check that no game data ends up in any package.
+- [`release.yml`](.github/workflows/release.yml) runs on `v*` tags: it builds every platform and attaches the packages plus `SHA256SUMS` to a GitHub Release. APKs are attached only when they are release-signed (signing secrets present); otherwise the maintainer uploads locally signed APKs.
+
+## ⚖️ Legal
+
+- This repository and its releases contain **no ROM, BIOS, save or game asset**, and no code generated from the game. The recompiler and the installers only produce game code on the player's device, from the player's own ROM.
+- You must own a legal copy of *Final Fantasy Tactics Advance* and dump it yourself. Do not ask for, or share, ROMs in this repository's issues.
+- This is an unofficial fan project. It is **not affiliated with, endorsed by or sponsored by Square Enix or Nintendo**. *Final Fantasy*, *Final Fantasy Tactics Advance* and *Game Boy Advance* are trademarks of their respective owners.
+
+## 🙏 Credits
+
+- **[FFTARecomp](https://github.com/Jorge262007/FFTARecomp)** by **Jorge Rios (Jorge.R)**: the recompiler, the Rust core, the desktop installers and the Android port this watch build runs on.
+- **[gba-recomp](https://github.com/JRickey/gba-recomp)** by **JRickey**: the static recompilation foundation and `gamedb.sqlite` (CC0-1.0).
+- **[TinyCC](https://github.com/TinyCC/tinycc)** (LGPL-2.1-or-later), loaded as a separate replaceable `libtcc` library; source and build settings ship with every package.
+- **[ZXing](https://github.com/zxing/zxing)** (Apache-2.0) for the QR code, and the Rust crates listed in [THIRD_PARTY_NOTICES.md](Licenses/THIRD_PARTY_NOTICES.md).
+- Wear OS front end and companion app by **Gustavo Lara** ([@gusdslara](https://github.com/gusdslara)).
+- Full component table: [Licenses/CREDITS.md](Licenses/CREDITS.md).
+
+## 📜 License
+
+MIT, see [LICENSE](LICENSE). It keeps the copyright lines of Jorge.R and JRickey. Portions from gba-recomp are also available under Apache-2.0 ([Licenses/LICENSE-APACHE](Licenses/LICENSE-APACHE)). Third-party components keep their own licenses ([Licenses/](Licenses)).
 
 ---
 
-<p align="center">
-  <img src="Image/logo.png" alt="FFTARecomp logo" width="50%">
-</p>
+## 📖 Upstream FFTARecomp
 
-<h1 align="center">FFTARecomp</h1>
+The sections below come from the upstream README and describe the desktop/Android game itself.
 
 <p align="center">
-  <b>Final Fantasy Tactics Advance, running natively on your Windows PC, Linux PC, Steam Deck or Android.</b><br>
-  Widescreen, video and audio options, and a one-click installer.
+  <img src="Image/logo.png" alt="FFTARecomp logo" width="40%">
 </p>
 
-<p align="center">
-  <a href="https://github.com/Jorge262007/FFTARecomp/releases"><img src="https://img.shields.io/github/v/release/Jorge262007/FFTARecomp?include_prereleases&label=release" alt="Release"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20%7C%20Steam%20Deck%20%7C%20Android-blue" alt="Platforms">
-  <img src="https://img.shields.io/badge/built%20with-Rust-orange" alt="Rust">
-</p>
-
----
-
-## ✨ What is this?
+### ✨ What is this?
 
 **FFTARecomp** turns *Final Fantasy Tactics Advance* into a native program for Windows, Linux, Steam Deck and Android. Instead of running in an emulator, the game is recompiled from your own ROM, so it runs smoothly, needs no BIOS, and gets modern options. It is based on [gba-recomp](https://github.com/JRickey/gba-recomp) by JRickey.
 
-## 🆕 What's new in v3.1
+### 🆕 What's new in v3.1
 
 - 🕹️ **Steam Deck:** the port menu now opens with **Y**.
 - 📱 **Much better mouse and touch support on Android.** Most of the game is now playable with this mode.
@@ -67,7 +169,7 @@ Full guide, controls and requirements: **[AndroidPort/android/wear/README.md](An
 - 💬 **Visual bugs fixed** related to text bubbles.
 - 🎞️ **Visual bugs fixed** related to the enter and exit animations of the menus, plus other visual fixes.
 
-## 🎮 Features
+### 🎮 Features
 
 - 🤖 **Native Android version,** with touch support that works like the PC mouse support. To enable it, go to **Input > Touchscreen > Touch Controls**.
 - ⌚ **Wear OS version** (64-bit watches), recompiled on the watch with the same core as the Android version, with a round layout, tap & drag controls and the rotary crown. See [AndroidPort/android/wear](AndroidPort/android/wear/README.md).
@@ -88,7 +190,7 @@ Full guide, controls and requirements: **[AndroidPort/android/wear/README.md](An
 - 🛠️ **Reworked installer** and a **one-click installer:** pick your ROM and you're done.
 - 🚫 **No console BIOS needed.**
 
-## 🕹️ Controls
+### 🕹️ Controls
 
 > 💡 To open the **Options Menu**, press **Esc** while in-game.
 
@@ -110,7 +212,7 @@ Full guide, controls and requirements: **[AndroidPort/android/wear/README.md](An
 
 Controls can be remapped from the Options Menu.
 
-## 🎮 Gamepad default
+### 🎮 Gamepad default
 
 | Gamepad | Action |
 |---------|--------|
@@ -128,7 +230,7 @@ Controls can be remapped from the Options Menu.
 | Guide | Options Menu |
 | Y (Steam Deck) | Port menu |
 
-## ⏩ Fast forward modes
+### ⏩ Fast forward modes
 
 | Mode | Behavior |
 |------|----------|
@@ -136,96 +238,18 @@ Controls can be remapped from the Options Menu.
 | Fast audio | Audio speed follows the fast forward speed |
 | Normal | Audio keeps playing at normal speed |
 
-## 💬 Text Bubbles
+### 💬 Text Bubbles
 
 | Option | Behavior |
 |--------|----------|
 | Manual length | Changes the length of the text bubbles |
 | Size | Changes the size of the text bubbles |
 
-## 🚀 Installation
+### ⚠️ Good to know
 
-### Windows
-
-1. Download `FFTARecomp-windows-x86_64.zip` from [Releases](https://github.com/Jorge262007/FFTARecomp/releases) and extract it.
-2. Run `FFTARecomp.exe`, choose your ROM and press **Recompile & Install**.
-3. Wait for the five steps to finish, then press **Play**. ▶️
-
-### Linux / Steam Deck
-
-Download `FFTARecomp-linux-x86_64.tar.gz` from [Releases](https://github.com/Jorge262007/FFTARecomp/releases) and run:
-
-```bash
-mkdir -p FFTARecomp-linux && tar -xzf FFTARecomp-linux-x86_64.tar.gz -C FFTARecomp-linux && cd FFTARecomp-linux && ./FFTAInstaller
-```
-
-On Steam Deck, run it from Desktop Mode.
-
-### Android
-
-1. Download `FFTARecomp-android-arm64.apk` from [Releases](https://github.com/Jorge262007/FFTARecomp/releases).
-2. Tap the downloaded file and press **Install**. If Android asks, allow installing apps from this source.
-3. Open the app and choose your ROM.
-
-### Wear OS
-
-1. Install `FFTARecomp-wearos-arm64-preview.apk` on a 64-bit Wear OS watch with `adb install` (built with `python AndroidPort/scripts/build_android.py --sdk <SDK> --wear`).
-2. Open the app: scan the QR code with your phone and upload your ROM over Wi-Fi.
-3. The watch recompiles the game once, then it starts. Details: [Wear OS README](AndroidPort/android/wear/README.md).
-
-> 💡 You need your own copy of *Final Fantasy Tactics Advance*. This project does not include any game data.
-
-## 🔨 Building from source
-
-You need [Rust](https://rustup.rs) and Windows PowerShell. Then run a single script from the repo root:
-
-```powershell
-git clone https://github.com/Jorge262007/FFTARecomp.git
-cd FFTARecomp
-.\build-all.ps1
-```
-
-The script does everything in order:
-
-1. Builds the whole workspace (`cargo build --release`).
-2. Builds the installer (`cargo build --release -p installer`).
-3. Copies `installer.exe` into `Installer\`, next to the static `payload` folder.
-4. Downloads the compiler toolchain ([w64devkit](https://github.com/skeeto/w64devkit) 2.10.0) into `Installer\payload\toolchain`, only if it is missing.
-
-When it finishes, the final installer is in:
-
-```
-FFTARecomp\Installer\
-```
-
-If PowerShell blocks the script, run it with:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build-all.ps1
-```
-
-To force a fresh toolchain download, delete `Installer\payload\toolchain` and run the script again.
-
-> ⏱️ The first build can take several minutes.
-
-## ⚠️ Good to know
-
-- ⚠️ The USA version of the game is temporarily not supported with the new changes. Your saves are compatible between regions, so there should be no problems: you only need to switch to the European ROM.
+- ⚠️ (Upstream desktop note) The USA version of the game is temporarily not supported with the new changes. Your saves are compatible between regions, so there should be no problems: you only need to switch to the European ROM.
 - 🚧 This is a work in progress.
-
-> ### 🛡️ Windows or your antivirus shows a warning?
-> **The executables are not code-signed**, so Windows SmartScreen or your antivirus may show a warning. Click **More info → Run anyway**, or right-click the `.zip` → Properties → tick **Unblock** before extracting.
->
-> If you have any doubts, you can check the **VirusTotal report** included in each release.
-
-## 📜 License and credits
-
-- License: MIT, see [LICENSE](LICENSE). It keeps the original author's copyright line.
-- Based on [gba-recomp](https://github.com/JRickey/gba-recomp) by JRickey (MIT OR Apache-2.0).
-- `gamedb.sqlite` is by JRickey, released under CC0 1.0.
-- Includes [w64devkit](https://github.com/skeeto/w64devkit) (GCC, binutils and other tools under GPL and compatible licenses), unmodified. Their licenses are in `payload/toolchain`.
-- *Final Fantasy Tactics Advance* is owned by Square Enix / Nintendo. This project is not affiliated with them and does not distribute ROMs or copyrighted game data.
 
 ---
 
-<p align="center">Made by a fan, for fans.</p>
+<p align="center">Made by fans, for fans.</p>

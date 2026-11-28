@@ -1,0 +1,141 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux + Steam Deck installers
+    runs-on: ubuntu-22.04 # oldest supported glibc for wider distro compatibility
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang pkg-config libasound2-dev libudev-dev \
+            libx11-dev libxkbcommon-dev libwayland-dev libgtk-3-dev
+      - name: Tests
+        run: cargo test --locked -p installer -p input-config -p recomp --lib --bins
+      - name: Package
+        run: |
+          bash scripts/package_ffta_linux.sh
+          mkdir -p dist
+          cp Installer/Linux/FFTAInstaller-linux-x86_64.tar.gz dist/FFTARecomp-linux-x86_64.tar.gz
+          cp Installer/Linux/FFTAInstaller-SteamDeck-linux-x86_64.tar.gz dist/FFTARecomp-SteamDeck-linux-x86_64.tar.gz
+      - name: Check that no game data is packaged
+        run: |
+          for f in dist/*.tar.gz; do
+            tar -tzf "$f" | tee /dev/stderr | grep -Ei '\.(gba|sav|sps|state|ss[0-9]?)$' && { echo "game data in $f"; exit 1; } || true
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Build workspace
+        run: cargo build --locked --release -p installer -p recomp -p ffta-play
+      - name: Build TinyCC (libtcc.dll)
+        shell: pwsh
+        run: python TinyCC/build.py --platform windows --cc "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin\gcc.exe"
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = 'dist/stage'
+          New-Item -ItemType Directory -Force "$out/payload/tcc" | Out-Null
+          Copy-Item target/release/installer.exe "$out/Installer.exe"
+          Copy-Item target/release/recomp.exe "$out/payload/recomp.exe"
+          Copy-Item target/release/ffta-play.exe "$out/payload/FFTARecomp.exe"
+          Copy-Item gamedb.sqlite "$out/payload/gamedb.sqlite"
+          Copy-Item target/release/tcc/libtcc.dll "$out/payload/tcc/libtcc.dll"
+          Compress-Archive -Path "$out/*" -DestinationPath dist/FFTARecomp-windows-x86_64.zip -CompressionLevel Optimal
+          Remove-Item -Recurse $out
+          Expand-Archive dist/FFTARecomp-windows-x86_64.zip -DestinationPath check
+          $bad = Get-ChildItem -Recurse check | Where-Object { $_.Extension -match '^\.(gba|sav|sps|state)$' }
+          if ($bad) { throw "game data in package: $bad" }
+          Get-ChildItem -Recurse check | Select-Object FullName, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: Wear OS + companion APKs
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install NDK
+        run: sdkmanager --install "ndk;${NDK_VERSION}" > /dev/null
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: AndroidPort
+      - name: Release signing key (optional)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/release.jks" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > "$RUNNER_TEMP/release.properties"
+            echo "FFTA_SIGNING_PROPERTIES=$RUNNER_TEMP/release.properties" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No signing secret: building debug-signed APKs (not attached to releases)."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build (native core, phone port tests, Wear OS + companion)
+        working-directory: AndroidPort
+        run: |
+          args="--sdk $ANDROID_SDK_ROOT --ndk $NDK_VERSION --wear"
+          [ "${{ steps.signing.outputs.signed }}" = true ] && args="$args --release"
+          python3 scripts/build_android.py $args
+      - name: Check that no game data is packaged
+        run: |
+          for f in AndroidPort/APK/FFTARecomp-wearos-*.apk; do
+            unzip -l "$f" | grep -Ei '\.(gba|sav|ss[0-9]?)$' && { echo "game data in $f"; exit 1; } || true
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ steps.signing.outputs.signed == 'true' && 'signed' || 'debug' }}
+          path: AndroidPort/APK/FFTARecomp-wearos-*.apk
+          if-no-files-found: error

@@ -5,6 +5,13 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Release signing. Point -PfftaSigning=<file> (or FFTA_SIGNING_PROPERTIES=<file>) at a properties file
+// with storeFile/storePassword/keyAlias/keyPassword. :wear and :companion share one application id,
+// so they must use the SAME key. Without the file, release builds fall back to the debug key.
+val fftaSigning = ((findProperty("fftaSigning") as String?) ?: System.getenv("FFTA_SIGNING_PROPERTIES"))
+    ?.let { file(it) }?.takeIf { it.isFile }
+    ?.let { f -> java.util.Properties().apply { f.inputStream().use { load(it) } } }
+
 android {
     namespace = "com.fftarecomp.port.wear.companion"
     compileSdk = 35
@@ -13,15 +20,24 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 38
+        versionName = "3.1-wear.1"
+    }
+
+    signingConfigs {
+        if (fftaSigning != null) create("release") {
+            storeFile = file(fftaSigning.getProperty("storeFile"))
+            storePassword = fftaSigning.getProperty("storePassword")
+            keyAlias = fftaSigning.getProperty("keyAlias")
+            keyPassword = fftaSigning.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Same signing config as :wear (release uses the debug key there too).
-            signingConfig = signingConfigs.getByName("debug")
+            // Same key as :wear (see fftaSigning above).
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

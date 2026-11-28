@@ -16,6 +16,13 @@ val syncSharedEngine = tasks.register<Sync>("syncSharedEngine") {
     into(sharedEngine.map { it.dir("com/fftarecomp/port") })
 }
 
+// Release signing. Point -PfftaSigning=<file> (or FFTA_SIGNING_PROPERTIES=<file>) at a properties file
+// with storeFile/storePassword/keyAlias/keyPassword. :wear and :companion share one application id,
+// so they must use the SAME key. Without the file, release builds fall back to the debug key.
+val fftaSigning = ((findProperty("fftaSigning") as String?) ?: System.getenv("FFTA_SIGNING_PROPERTIES"))
+    ?.let { file(it) }?.takeIf { it.isFile }
+    ?.let { f -> java.util.Properties().apply { f.inputStream().use { load(it) } } }
+
 android {
     // Same namespace as :app so the JNI symbols (Java_com_fftarecomp_port_NativeBridge_*)
     // and BuildConfig resolve; the installed package is a separate application id.
@@ -26,16 +33,25 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 30
         targetSdk = 35
-        versionCode = 37
-        versionName = "3.1-wear"
+        versionCode = 38
+        versionName = "3.1-wear.1"
         // TinyCC emits ARM64 at runtime, so the watch must run a 64-bit userspace.
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    signingConfigs {
+        if (fftaSigning != null) create("release") {
+            storeFile = file(fftaSigning.getProperty("storeFile"))
+            storePassword = fftaSigning.getProperty("storePassword")
+            keyAlias = fftaSigning.getProperty("keyAlias")
+            keyPassword = fftaSigning.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     sourceSets {
