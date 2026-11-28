@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     id("org.jetbrains.kotlin.android")
@@ -21,7 +23,7 @@ val syncSharedEngine = tasks.register<Sync>("syncSharedEngine") {
 // so they must use the SAME key. Without the file, release builds fall back to the debug key.
 val fftaSigning = ((findProperty("fftaSigning") as String?) ?: System.getenv("FFTA_SIGNING_PROPERTIES"))
     ?.let { file(it) }?.takeIf { it.isFile }
-    ?.let { f -> java.util.Properties().apply { f.inputStream().use { load(it) } } }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     // Same namespace as :app so the JNI symbols (Java_com_fftarecomp_port_NativeBridge_*)

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 // Companion phone app: sends the player's own ROM to the watch over Wi-Fi or Bluetooth.
 // applicationId MUST match the watch app's (:wear) and both must be signed with the same key,
 // otherwise the Wear OS Data Layer will not deliver messages between them.
@@ -10,7 +12,7 @@ plugins {
 // so they must use the SAME key. Without the file, release builds fall back to the debug key.
 val fftaSigning = ((findProperty("fftaSigning") as String?) ?: System.getenv("FFTA_SIGNING_PROPERTIES"))
     ?.let { file(it) }?.takeIf { it.isFile }
-    ?.let { f -> java.util.Properties().apply { f.inputStream().use { load(it) } } }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     namespace = "com.fftarecomp.port.wear.companion"
