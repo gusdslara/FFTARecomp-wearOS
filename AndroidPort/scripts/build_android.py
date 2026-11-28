@@ -44,7 +44,7 @@ def build(sdk, ndk, native_only=False, wear=False, release=False):
     if hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
         raise RuntimeError('TinyCC archive checksum mismatch; refusing to compile')
     source = cache / f'tinycc-{REV}'
-    if not source.is_dir():
+    if not (source / 'conftest.c').is_file():  # a cache restore can leave an incomplete tree
         with zipfile.ZipFile(io.BytesIO(data)) as files:
             for name in files.namelist():
                 target = (cache / name).resolve()
