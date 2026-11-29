@@ -35,8 +35,8 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 30
         targetSdk = 35
-        versionCode = 38
-        versionName = "3.1-wear.1"
+        versionCode = 39
+        versionName = "3.1-wear.2"
         // TinyCC emits ARM64 at runtime, so the watch must run a 64-bit userspace.
         ndk { abiFilters += "arm64-v8a" }
     }
