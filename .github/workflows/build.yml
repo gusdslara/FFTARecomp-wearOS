@@ -28,7 +28,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang pkg-config libasound2-dev libudev-dev \
             libx11-dev libxkbcommon-dev libwayland-dev libgtk-3-dev
       - name: Tests
-        run: cargo test --locked -p installer -p input-config -p recomp --lib --bins
+        # Upstream tests share global state (gba_core::mem::set_extra), so run them one at a time.
+        run: cargo test --locked -p installer -p input-config -p recomp --lib --bins -- --test-threads=1
       - name: Package
         run: |
           bash scripts/package_ffta_linux.sh
