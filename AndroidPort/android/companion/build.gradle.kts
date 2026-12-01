@@ -22,8 +22,8 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "3.1-wear.3"
+        versionCode = 41
+        versionName = "3.1-wear.4"
     }
 
     signingConfigs {
