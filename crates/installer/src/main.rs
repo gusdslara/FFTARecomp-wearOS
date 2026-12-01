@@ -146,10 +146,14 @@ impl App {
                 send(Msg::Warning(message.clone()));
             }
             send(Msg::Progress(0.05, "Step 1/5 · Creating folder...".into()));
+            // Anything this attempt adds (ROM copy, payload) is removed again
+            // if the install does not finish; pre-existing files are kept.
+            let mut cleanup = FailedInstallCleanup::new(&dir);
             if let Err(e) = std::fs::create_dir_all(&dir) {
                 return send(Msg::Failed(format!("Could not create the folder: {e}")));
             }
             send(Msg::Progress(0.08, "Step 2/5 · Copying ROM...".into()));
+            cleanup.track(&dir.join(ROM_FILE));
             if let Err(e) = std::fs::write(dir.join(ROM_FILE), &data) {
                 return send(Msg::Failed(format!("Could not save the ROM: {e}")));
             }
@@ -159,6 +163,9 @@ impl App {
                     "The 'payload' folder was not found next to the installer.".into(),
                 ));
             };
+            if let Ok(entries) = std::fs::read_dir(&payload) {
+                for entry in entries.flatten() { cleanup.track(&dir.join(entry.file_name())); }
+            }
             if let Err(e) = copy_dir(&payload, &dir) {
                 return send(Msg::Failed(format!("Could not copy the game files: {e}")));
             }
@@ -247,6 +254,7 @@ impl App {
             if shortcut {
                 create_shortcut(&dir);
             }
+            cleanup.disarm();
             send(Msg::Progress(1.0, "Done".into()));
             send(Msg::Finished);
         });
@@ -332,6 +340,42 @@ fn find_payload() -> Option<PathBuf> {
     if beside.is_dir() { return Some(beside); }
     let cwd = PathBuf::from("payload");
     if cwd.is_dir() { Some(cwd) } else { None }
+}
+
+/// Undoes a failed install: removes the top-level paths this attempt created
+/// (ROM copy and payload entries that did not exist before) and the install
+/// folder itself when this attempt created it and it is left empty.
+struct FailedInstallCleanup {
+    dir: PathBuf,
+    created_dir: bool,
+    created: Vec<PathBuf>,
+    armed: bool,
+}
+
+impl FailedInstallCleanup {
+    fn new(dir: &Path) -> Self {
+        Self { dir: dir.to_path_buf(), created_dir: !dir.exists(), created: Vec::new(), armed: true }
+    }
+    fn track(&mut self, path: &Path) {
+        if std::fs::symlink_metadata(path).is_err() && !self.created.iter().any(|p| p == path) {
+            self.created.push(path.to_path_buf());
+        }
+    }
+    fn disarm(&mut self) { self.armed = false; }
+}
+
+impl Drop for FailedInstallCleanup {
+    fn drop(&mut self) {
+        if !self.armed { return; }
+        for path in self.created.iter().rev() {
+            match std::fs::symlink_metadata(path) {
+                Ok(meta) if meta.is_dir() => { let _ = std::fs::remove_dir_all(path); }
+                Ok(_) => { let _ = std::fs::remove_file(path); }
+                Err(_) => {}
+            }
+        }
+        if self.created_dir { let _ = std::fs::remove_dir(&self.dir); }
+    }
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -615,4 +659,59 @@ fn main() -> eframe::Result<()> {
         eframe::NativeOptions { viewport: vb, ..Default::default() },
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod install_cleanup_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ffta-installer-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn failed_install_removes_rom_and_payload_and_new_folder() {
+        let dir = scratch("fresh");
+        let mut cleanup = FailedInstallCleanup::new(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        cleanup.track(&dir.join(ROM_FILE));
+        std::fs::write(dir.join(ROM_FILE), b"rom").unwrap();
+        cleanup.track(&dir.join("tcc"));
+        std::fs::create_dir_all(dir.join("tcc/lib")).unwrap();
+        std::fs::write(dir.join("tcc/lib/x"), b"x").unwrap();
+        drop(cleanup);
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn failed_reinstall_keeps_existing_files() {
+        let dir = scratch("existing");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ffta.sav"), b"save").unwrap();
+        std::fs::write(dir.join(PLAYER_EXE), b"old").unwrap();
+        let mut cleanup = FailedInstallCleanup::new(&dir);
+        cleanup.track(&dir.join(PLAYER_EXE));
+        cleanup.track(&dir.join(ROM_FILE));
+        std::fs::write(dir.join(ROM_FILE), b"rom").unwrap();
+        drop(cleanup);
+        assert!(dir.join("ffta.sav").is_file());
+        assert!(dir.join(PLAYER_EXE).is_file());
+        assert!(!dir.join(ROM_FILE).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn finished_install_is_kept() {
+        let dir = scratch("done");
+        let mut cleanup = FailedInstallCleanup::new(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        cleanup.track(&dir.join(ROM_FILE));
+        std::fs::write(dir.join(ROM_FILE), b"rom").unwrap();
+        cleanup.disarm();
+        drop(cleanup);
+        assert!(dir.join(ROM_FILE).is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
