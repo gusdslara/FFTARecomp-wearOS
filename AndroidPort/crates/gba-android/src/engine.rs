@@ -80,8 +80,14 @@ impl Engine {
     }
     pub fn prepare(&mut self) -> Result<(), String> {
         let start = Instant::now();
+        let hit=self.cache_path("base").is_some_and(|path|valid_cache(&path));
+        // Only the current build's cache for the current ROM is kept: older
+        // tags, other ROM keys and (on a miss) stale hot objects are deleted.
+        if let Some(directory)=&self.cache_dir {
+            sweep_stale_cache(directory,env!("FFTA_ANDROID_CACHE_TAG"),&self.rom_cache_key,hit);
+        }
         if let Some(path)=self.cache_path("base") {
-            if valid_cache(&path) {
+            if hit {
                 if let Ok(code)=compiler::load_object(&path) {
                     self.code=Some(code);
                     self.cache_hit=true;
@@ -415,6 +421,24 @@ pub(crate) fn rgba_colors()->&'static[i32]{
         (0xff000000|(r<<16)|(g<<8)|b) as i32
     }).collect::<Vec<_>>().into_boxed_slice())
 }
+/// Deletes compiled objects (`base-*`/`hot-*` `.o` and their `.sha256`) that
+/// are not the current build tag + ROM key. With `keep_hot=false` (base cache
+/// miss, a recompilation follows) the current hot objects are deleted too.
+fn sweep_stale_cache(directory:&std::path::Path,tag:&str,key:&str,keep_hot:bool){
+    let Ok(entries)=std::fs::read_dir(directory) else {return};
+    let suffix=format!("-{tag}-{key}");
+    for entry in entries.flatten() {
+        let name=entry.file_name();
+        let Some(name)=name.to_str() else {continue};
+        let Some(stem)=name.strip_suffix(".o").or_else(||name.strip_suffix(".sha256")) else {continue};
+        let current=if let Some(kind)=stem.strip_suffix(&suffix) {
+            kind=="base" || (keep_hot && kind.strip_prefix("hot-").and_then(|i|i.parse::<usize>().ok()).is_some_and(|i|i<16))
+        } else {false};
+        if !current && (stem.starts_with("base-") || stem.starts_with("hot-")) {
+            let _=std::fs::remove_file(entry.path());
+        }
+    }
+}
 fn seal_cache(path:&std::path::Path)->Result<(),String>{
     let data=std::fs::read(path).map_err(|e|e.to_string())?;
     std::fs::write(path.with_extension("sha256"),gba_core::ffta_rom::digest(&data)).map_err(|e|e.to_string())
@@ -429,6 +453,23 @@ fn valid_cache(path:&std::path::Path)->bool{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stale_compiled_caches_are_swept(){
+        let dir=std::env::temp_dir().join(format!("ffta-cache-sweep-{}",std::process::id()));
+        let _=std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files=["base-new-rom.o","base-new-rom.sha256","hot-0-new-rom.o","hot-0-new-rom.sha256",
+            "base-old-rom.o","base-old-rom.sha256","hot-3-old-rom.o","base-new-other.o","hot-16-new-rom.o",
+            "audio.bin","notes.o"];
+        for f in files {std::fs::write(dir.join(f),b"x").unwrap();}
+        let left=|dir:&std::path::Path|{let mut v:Vec<String>=std::fs::read_dir(dir).unwrap().flatten()
+            .map(|e|e.file_name().to_string_lossy().into_owned()).collect();v.sort();v};
+        sweep_stale_cache(&dir,"new","rom",true);
+        assert_eq!(left(&dir),["audio.bin","base-new-rom.o","base-new-rom.sha256","hot-0-new-rom.o","hot-0-new-rom.sha256","notes.o"]);
+        sweep_stale_cache(&dir,"new","rom",false);
+        assert_eq!(left(&dir),["audio.bin","base-new-rom.o","base-new-rom.sha256","notes.o"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn cached_color_conversion_matches_every_hardware_color(){
         for pixel in 0u32..65536{
