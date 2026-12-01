@@ -26,4 +26,5 @@ rootProject.name = "FFTARecomp"
 include(":app")
 include(":wear")
 include(":companion")
- 
+ // Atualização automática (cópia de apps-hub/android/gl-updater)
+include(":gl-updater")

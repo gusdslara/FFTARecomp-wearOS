@@ -22,8 +22,8 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "3.1-wear.2"
+        versionCode = 40
+        versionName = "3.1-wear.3"
     }
 
     signingConfigs {
@@ -50,5 +50,7 @@ android {
 }
 
 dependencies {
+    // Atualização automática e avisos (apps.gustavolara.pro)
+    implementation(project(":gl-updater"))
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
 }

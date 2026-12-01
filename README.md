@@ -114,6 +114,8 @@ FFTA_SIGNING_PROPERTIES=/path/to/release.properties \
 
 `release.properties` holds `storeFile`, `storePassword`, `keyAlias` and `keyPassword`; it can also be passed as `-PfftaSigning=<file>` to Gradle. Keep the keystore outside the repository. The watch and companion apps must be signed with the same key.
 
+**Auto-update:** the watch and companion APKs carry `AndroidPort/android/gl-updater` (a copy of `apps-hub/android/gl-updater`), which installs newer release builds from `apps.gustavolara.pro`. Publish with `../apps-hub/publish.py android fftarecomp-wearos-wear <watch.apk> --channel wearos` and `../apps-hub/publish.py android fftarecomp-wearos-companion <companion.apk> --channel android`.
+
 **Desktop:** on Linux run `bash scripts/package_ffta_linux.sh`; on Windows run `.\build-all.ps1` (see [BUILDING.md](BUILDING.md)).
 
 ## 🤖 CI and releases
