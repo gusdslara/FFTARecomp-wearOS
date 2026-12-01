@@ -40,10 +40,10 @@ jobs:
           mkdir -p notices && cp -r Licenses notices/Licenses && cp TinyCC/COPYING TinyCC/README.md TinyCC/source.zip TinyCC/build.py notices/Licenses/TinyCC/
           for f in dist/*.tar.gz; do gunzip "$f"; tar -C notices -rf "${f%.gz}" Licenses; gzip -9 "${f%.gz}"; done
       - name: Check that no game data is packaged
+        # ROM/saves, gba-pack output (translation.*, recomp.pack.toml, src-c/) and compiled .o
         run: |
-          for f in dist/*.tar.gz; do
-            tar -tzf "$f" | tee /dev/stderr | grep -Ei '\.(gba|sav|sps|state|ss[0-9]?)$' && { echo "game data in $f"; exit 1; } || true
-          done
+          for f in dist/*.tar.gz; do tar -tzf "$f"; done
+          bash scripts/check-no-game-data.sh dist/*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -89,6 +89,9 @@ jobs:
           $bad = Get-ChildItem -Recurse check | Where-Object { $_.Extension -match '^\.(gba|sav|sps|state)$' }
           if ($bad) { throw "game data in package: $bad" }
           Get-ChildItem -Recurse check | Select-Object FullName, Length
+      - name: Check that no game data or derived code is packaged
+        shell: bash
+        run: bash scripts/check-no-game-data.sh dist/FFTARecomp-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -142,10 +145,8 @@ jobs:
           [ "${{ steps.signing.outputs.signed }}" = true ] && args="$args --release"
           python3 scripts/build_android.py $args
       - name: Check that no game data is packaged
-        run: |
-          for f in AndroidPort/APK/FFTARecomp-wearos-*.apk; do
-            unzip -l "$f" | grep -Ei '\.(gba|sav|ss[0-9]?)$' && { echo "game data in $f"; exit 1; } || true
-          done
+        # ROM/saves, gba-pack output and compiled .o (e.g. a base-*/hot-*.o cache in assets/)
+        run: bash scripts/check-no-game-data.sh AndroidPort/APK/FFTARecomp-wearos-*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-${{ steps.signing.outputs.signed == 'true' && 'signed' || 'debug' }}

@@ -31,6 +31,8 @@ jobs:
           # Debug-signed APKs are never published; release-signed ones only when the secret exists.
           if [ -d artifacts/android-signed ]; then cp artifacts/android-signed/* dist/; fi
           ls -la dist
+      - name: Check that no game data is in the release assets
+        run: bash scripts/check-no-game-data.sh dist/*
       - name: Create or update the release (draft)
         run: |
           notes=".github/release-notes/${TAG}.md"

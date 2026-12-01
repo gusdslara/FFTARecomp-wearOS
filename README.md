@@ -114,14 +114,20 @@ FFTA_SIGNING_PROPERTIES=/path/to/release.properties \
 
 `release.properties` holds `storeFile`, `storePassword`, `keyAlias` and `keyPassword`; it can also be passed as `-PfftaSigning=<file>` to Gradle. Keep the keystore outside the repository. The watch and companion apps must be signed with the same key.
 
+**Before publishing locally signed APKs** (GitHub Release or `apps.gustavolara.pro`), run the same check CI runs; it fails if a package contains a ROM/save, `gba-pack` output (`translation.dll/.so/.dylib`, `recomp.pack.toml`, `src-c/`) or compiled `.o` objects:
+
+```bash
+bash scripts/check-no-game-data.sh AndroidPort/APK/FFTARecomp-wearos-*.apk
+```
+
 **Auto-update:** the watch and companion APKs carry `AndroidPort/android/gl-updater` (a copy of `apps-hub/android/gl-updater`), which installs newer release builds from `apps.gustavolara.pro`. Publish with `../apps-hub/publish.py android fftarecomp-wearos-wear <watch.apk> --channel wearos` and `../apps-hub/publish.py android fftarecomp-wearos-companion <companion.apk> --channel android`.
 
 **Desktop:** on Linux run `bash scripts/package_ffta_linux.sh`; on Windows run `.\build-all.ps1` (see [BUILDING.md](BUILDING.md)).
 
 ## 🤖 CI and releases
 
-- [`build.yml`](.github/workflows/build.yml) runs on every push and pull request: Rust tests, the Linux/Steam Deck and Windows installers, and the Wear OS + companion APKs, with a check that no game data ends up in any package.
-- [`release.yml`](.github/workflows/release.yml) runs on `v*` tags: it builds every platform and attaches the packages plus `SHA256SUMS` to a GitHub Release. APKs are attached only when they are release-signed (signing secrets present); otherwise the maintainer uploads locally signed APKs.
+- [`build.yml`](.github/workflows/build.yml) runs on every push and pull request: Rust tests, the Linux/Steam Deck and Windows installers, and the Wear OS + companion APKs, with [`scripts/check-no-game-data.sh`](scripts/check-no-game-data.sh) checking that no game data or game-derived code ends up in any package.
+- [`release.yml`](.github/workflows/release.yml) runs on `v*` tags: it builds every platform and re-runs the game-data check on every asset and attaches the packages plus `SHA256SUMS` to a GitHub Release. APKs are attached only when they are release-signed (signing secrets present); otherwise the maintainer uploads locally signed APKs.
 
 ## ⚖️ Legal
 
