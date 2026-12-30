@@ -135,7 +135,10 @@ pub unsafe extern "C" fn rcg_open(options: *const Options, error: *mut c_char, e
         }
         game.runner.cache_dir = text(o.cache_dir).map(Into::into);
         let seeds = if o.seeds.is_null() { &[] } else { std::slice::from_raw_parts(o.seeds, o.seed_count) };
-        game.runner.prepare(&game.machine, seeds, |_| 0x3ff, &status)?;
+        // Slow beats not at all: without a compiler the runner interprets every instruction.
+        if let Err(reason) = game.runner.prepare(&game.machine, seeds, |_| 0x3ff, &status) {
+            status(format!("Not recompiled, interpreting: {reason}"));
+        }
         Ok(game)
     };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(open)).unwrap_or_else(|_| Err("Internal error".into()));
@@ -160,6 +163,8 @@ pub unsafe extern "C" fn rcg_close(game: *mut Game) {
 pub unsafe extern "C" fn rcg_reset(game: *mut Game) { (*game).reset() }
 #[no_mangle]
 pub unsafe extern "C" fn rcg_frame(game: *mut Game, keys: u16, render: bool) -> bool { (*game).frame(keys, render).is_ok() }
+#[no_mangle]
+pub unsafe extern "C" fn rcg_set_interpret(game: *mut Game, interpret: bool) { (*game).interpret = interpret }
 #[no_mangle]
 pub unsafe extern "C" fn rcg_framebuffer(game: *const Game) -> *const u16 { (*game).machine.bus.framebuffer.as_ptr() }
 #[no_mangle]

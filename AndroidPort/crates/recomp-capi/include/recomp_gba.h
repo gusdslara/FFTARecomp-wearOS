@@ -40,6 +40,9 @@ void rcg_reset(RcgGame* game);
 // Runs one frame. `keys`: 1 = pressed, in KEYINPUT order. `render` false skips the picture only.
 bool rcg_frame(RcgGame* game, uint16_t keys, bool render);
 
+// Compare with the interpreter (diagnostics): the same machine goes on either way.
+void rcg_set_interpret(RcgGame* game, bool interpret);
+
 // RGB555 (red in the low bits), RCG_WIDTH x RCG_HEIGHT.
 const uint16_t* rcg_framebuffer(const RcgGame* game);
 // Interleaved stereo samples at RCG_AUDIO_RATE; returns the number of pairs.
