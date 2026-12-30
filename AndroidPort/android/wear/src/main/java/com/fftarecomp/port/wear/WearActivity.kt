@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 /**
  * Wear OS entry point: imports the player's ROM (Wi-Fi/QR, since Wear OS has no file picker),
  * verifies it and recompiles it on the watch with the same native core as the phone port
- * (NativeBridge.load + NativeBridge.prepare -> TinyCC -> ARM64), then runs it in a round layout.
+ * (NativeBridge.load + NativeBridge.prepare -> TinyCC -> ARM machine code), then runs it in a round layout.
  */
 class WearActivity : Activity(), WatchInput.Actions, Choreographer.FrameCallback {
     private val keys = AtomicInteger(0)
@@ -68,7 +68,8 @@ class WearActivity : Activity(), WatchInput.Actions, Choreographer.FrameCallback
     private fun start() {
         NativeBridge.loadError?.let { showMessage("Native core unavailable", it); return }
         if (NativeBridge.compiled) { showGame(); return }
-        // No build ever carries the ROM: it only comes from the player (Wi-Fi, watch network or phone).
+        // No public build carries the ROM: it only comes from the player (Wi-Fi, watch network or phone).
+        PersonalBuild.importRom(this, rom)
         if (rom.isFile) prepare() else showTransfer(null)
     }
 

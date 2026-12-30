@@ -99,7 +99,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Wear OS + companion APKs
+    name: Phone, Wear OS + companion APKs
     runs-on: ubuntu-latest
     env:
       NDK_VERSION: 28.2.13676358
@@ -116,7 +116,7 @@ jobs:
           ls "$ANDROID_HOME/ndk"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: AndroidPort
@@ -138,7 +138,7 @@ jobs:
             echo "No signing secret: building debug-signed APKs (not attached to releases)."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build (native core, phone port tests, Wear OS + companion)
+      - name: Build (native core, phone app and tests, Wear OS + companion)
         working-directory: AndroidPort
         run: |
           args="--sdk $ANDROID_SDK_ROOT --ndk $NDK_VERSION --wear"
@@ -146,9 +146,9 @@ jobs:
           python3 scripts/build_android.py $args
       - name: Check that no game data is packaged
         # ROM/saves, gba-pack output and compiled .o (e.g. a base-*/hot-*.o cache in assets/)
-        run: bash scripts/check-no-game-data.sh AndroidPort/APK/FFTARecomp-wearos-*.apk
+        run: bash scripts/check-no-game-data.sh AndroidPort/APK/FFTARecomp-*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-${{ steps.signing.outputs.signed == 'true' && 'signed' || 'debug' }}
-          path: AndroidPort/APK/FFTARecomp-wearos-*.apk
+          path: AndroidPort/APK/FFTARecomp-*.apk
           if-no-files-found: error

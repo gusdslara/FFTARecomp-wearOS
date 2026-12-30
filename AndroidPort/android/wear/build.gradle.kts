@@ -10,7 +10,7 @@ plugins {
 // :app, never copied into this module: the watch runs the exact code the phone runs.
 val shared = listOf(
     "NativeBridge.kt", "GameSurface.kt", "FrameMailbox.kt", "VideoPass.kt", "VideoOptions.kt",
-    "NormalAudioOutput.kt", "GameBenchmark.kt", "TouchSelection.kt",
+    "NormalAudioOutput.kt", "GameBenchmark.kt", "TouchSelection.kt", "PersonalBuild.kt",
 )
 val sharedEngine = layout.buildDirectory.dir("generated/shared-engine")
 val syncSharedEngine = tasks.register<Sync>("syncSharedEngine") {
@@ -24,6 +24,11 @@ val syncSharedEngine = tasks.register<Sync>("syncSharedEngine") {
 val fftaSigning = ((findProperty("fftaSigning") as String?) ?: System.getenv("FFTA_SIGNING_PROPERTIES"))
     ?.let { file(it) }?.takeIf { it.isFile }
     ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+
+// -PfftaPersonal=DIR (build-with-rom.sh only): DIR/jniLibs has the game already compiled from the
+// owner's ROM and DIR/assets has the ROM. Such a build is for its owner alone: never publish it.
+val personal = (findProperty("fftaPersonal") as String?)?.let { file(it).absoluteFile }
+val abis = ((findProperty("fftaAbi") as String?) ?: "arm64-v8a,armeabi-v7a").split(",")
 
 android {
     // Same namespace as :app so the JNI symbols (Java_com_fftarecomp_port_NativeBridge_*)
@@ -39,7 +44,9 @@ android {
         versionName = "3.1-wear.7"
         // TinyCC emits code for the ABI it was built for, so both are packaged. Most Galaxy Watches
         // run a 32-bit userspace.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += abis }
+        // The public update must not replace a personal build.
+        manifestPlaceholders["updaterEnabled"] = personal == null
     }
 
     signingConfigs {
@@ -62,6 +69,7 @@ android {
             java.srcDir(sharedEngine)
             jniLibs.srcDir("../app/src/main/jniLibs")
             assets.srcDir("../app/src/main/assets")
+            personal?.let { jniLibs.srcDir(File(it, "jniLibs")); assets.srcDir(File(it, "assets")) }
         }
     }
     compileOptions {

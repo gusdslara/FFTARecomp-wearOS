@@ -111,13 +111,13 @@ def build_libraries(bin_dir, source, abi, package, library, destination):
     shutil.copy2(ROOT / 'target' / target['rust'] / 'release' / library, destination / library)
 
 
-def build(sdk, ndk, native_only=False, wear=False, release=False):
+def build(sdk, ndk, native_only=False, wear=False, release=False, abis=APP_ABIS):
     sdk = Path(sdk).resolve()
     bin_dir = toolchain(sdk, ndk)
     source, archive = tinycc_source()
     env = os.environ.copy()
     configs = {}
-    for abi in APP_ABIS:
+    for abi in abis:
         configs[abi] = tinycc_config(abi)
         build_libraries(bin_dir, source, abi, 'gba-android', 'libgba_android.so',
                         ROOT / 'android/app/src/main/jniLibs' / abi)
@@ -141,23 +141,21 @@ def build(sdk, ndk, native_only=False, wear=False, release=False):
     if native_only:
         return
     (ROOT / 'android/local.properties').write_text('sdk.dir=' + str(sdk).replace('\\', '/') + '\n')
-    run([*GRADLE, '-p', ROOT / 'android', ':app:assembleDebug',
-         ':app:testDebugUnitTest', '--console=plain'], env=env)
-    apk = ROOT / 'android/app/build/outputs/apk/debug/app-debug.apk'
-    destination = ROOT / 'APK/FFTARecomp-android-arm64-preview.apk'
+    kind = 'release' if release else 'debug'
+    task = kind.capitalize()
+    suffix = '' if release else '-preview'
+    run([*GRADLE, '-p', ROOT / 'android', f':app:assemble{task}', ':app:testDebugUnitTest', '--console=plain'], env=env)
+    destination = ROOT / f'APK/FFTARecomp-android{suffix}.apk'
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(apk, destination)
+    shutil.copy2(ROOT / f'android/app/build/outputs/apk/{kind}/app-{kind}.apk', destination)
     digest = hashlib.sha256(destination.read_bytes()).hexdigest()
     (destination.parent / 'SHA256.txt').write_text(digest + '  ' + destination.name + '\n', encoding='utf-8')
     print(f'APK: {destination}\nSHA256: {digest}')
     if wear:
         # Wear OS front end: same native core and jniLibs, separate :wear module, plus the
         # :companion phone app (same application id, so both must be signed with the same key).
-        kind = 'release' if release else 'debug'
-        task = kind.capitalize()
         run([*GRADLE, '-p', ROOT / 'android', f':wear:assemble{task}', f':companion:assemble{task}',
              '--console=plain'], env=env)
-        suffix = '' if release else '-preview'
         outputs = (
             (f'android/wear/build/outputs/apk/{kind}/wear-{kind}.apk', f'FFTARecomp-wearos{suffix}.apk'),
             (f'android/companion/build/outputs/apk/{kind}/companion-{kind}.apk', f'FFTARecomp-wearos-companion{suffix}.apk'),
@@ -175,10 +173,11 @@ if __name__ == '__main__':
     parser.add_argument('--sdk', default=os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME'))
     parser.add_argument('--ndk', default='28.2.13676358')
     parser.add_argument('--native-only', action='store_true')
+    parser.add_argument('--abi', action='append', choices=APP_ABIS, help='default: all of them')
     parser.add_argument('--wear', action='store_true', help='also build the Wear OS APK (:wear) and its phone companion')
     parser.add_argument('--release', action='store_true',
-                        help='build the Wear OS APKs as release (signed with -PfftaSigning / FFTA_SIGNING_PROPERTIES)')
+                        help='build the APKs as release (signed with -PfftaSigning / FFTA_SIGNING_PROPERTIES)')
     args = parser.parse_args()
     if not args.sdk:
         parser.error('--sdk or ANDROID_HOME/ANDROID_SDK_ROOT is required')
-    build(args.sdk, args.ndk, args.native_only, args.wear, args.release)
+    build(args.sdk, args.ndk, args.native_only, args.wear, args.release, args.abi or APP_ABIS)

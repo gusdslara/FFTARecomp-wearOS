@@ -254,7 +254,7 @@ private fun MainScreen(settings: GameSettings, input: GameInput, setInGame: (Boo
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(NativeBridge.loadError) }
     var status by remember { mutableStateOf("Select your unmodified FFTA European (EUR) ROM to begin.") }
-    val rom=remember { File(context.filesDir,"ffta.gba") }
+    val rom=remember { File(context.filesDir,"ffta.gba").also { PersonalBuild.importRom(context,it) } }
     val save=remember { File(context.filesDir,if(GameBenchmark.isolatedSaves(context))"benchmark.sav" else "ffta.sav") }
     val startup=remember{StartupState(context)}
     val initialRoute=remember {
@@ -356,7 +356,7 @@ private fun MainScreen(settings: GameSettings, input: GameInput, setInGame: (Boo
                 .background(Paper,RoundedCornerShape(20.dp)).border(1.dp,Gold,RoundedCornerShape(20.dp))
                 .padding(24.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Text("FFTARecomp",fontFamily=FontFamily.Serif,fontWeight=FontWeight.Bold,fontSize=32.sp,color=Ink)
-                Text("ANDROID PREVIEW",color=Gold,letterSpacing=3.sp,fontSize=11.sp)
+                Text("ANDROID",color=Gold,letterSpacing=3.sp,fontSize=11.sp)
                 HorizontalDivider(color=Gold)
                 Text("Your adventure, a wider view.",fontFamily=FontFamily.Serif,fontSize=20.sp)
                 Text("Select your own unmodified FFTA European (EUR) ROM. The game is compiled locally; your ROM stays on this device.")
