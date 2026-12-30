@@ -160,8 +160,8 @@ dependencies = [
  "gba-core",
  "jni-sys 0.3.1",
  "libc",
- "libloading",
  "recomp-core",
+ "recomp-runtime",
  "sha1",
 ]
 
@@ -334,6 +334,16 @@ dependencies = [
  "gba-core",
  "libloading",
  "toml",
+]
+
+[[package]]
+name = "recomp-runtime"
+version = "0.2.0"
+dependencies = [
+ "gba-core",
+ "libc",
+ "libloading",
+ "recomp-core",
 ]
 
 [[package]]

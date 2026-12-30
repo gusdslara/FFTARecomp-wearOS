@@ -1,11 +1,10 @@
-use crate::compiler::{self, NativeCode};
-use gba_core::{Machine, cpu::FLAG_I, mem};
+use recomp_runtime::{Hooks, Runner};
+use gba_core::{Machine, mem};
 use sha1::{Digest, Sha1};
-use std::{collections::BTreeSet, path::PathBuf, sync::{Mutex, atomic::{AtomicU32, Ordering}}, time::Instant};
+use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicU32, Ordering}}, time::Instant};
 pub static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 pub static STATUS: Mutex<String> = Mutex::new(String::new());
 pub static KEYS: AtomicU32 = AtomicU32::new(0x3ff);
-pub const MAX_STEPS: u64 = 5_000_000;
 pub fn status(message: impl Into<String>) { *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = message.into(); }
 pub struct Engine {
     battle_hud_pixels:[Vec<[u8;4]>;4],
@@ -28,22 +27,13 @@ pub struct Engine {
     pub ui_window: (u32,u32),
     pub world_rect: [f32;4],
     pub machine: Box<Machine>,
-    code: Option<NativeCode>,
-    extensions: Vec<NativeCode>,
-    pending: Option<std::sync::mpsc::Receiver<Result<NativeCode,String>>>,
-    missed: BTreeSet<u32>,
-    adaptive: bool,
+    pub runner: Runner,
     pub pixels: Vec<i32>,
     pub audio: Vec<i16>,
     pcm: crate::audio::Audio,
-    pub native_blocks: u64,
-    pub fallback_steps: u64,
     pub frame_ns: u64,
-    pub prepare_ms: u64,
     pub save_path: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
-    pub cache_hit: bool,
-    rom_cache_key: String,
 }
 pub fn verify_rom(bytes: &[u8]) -> bool {
     let sha1=format!("{:x}", Sha1::digest(bytes));
@@ -68,78 +58,35 @@ fn presentation_frame<'a>(bus:&'a gba_core::MemMap,padding:&'a mut Vec<u16>)->&'
     padding[ey*w..(ey+160)*w].copy_from_slice(&bus.wide_framebuffer[..w*160]);
     padding
 }
+/// Routines the FFTA mouse and sprite features observe run in the interpreter.
+struct FftaHooks;
+impl Hooks for FftaHooks {
+    fn interprets(&mut self, m: &mut Machine, pc: u32) -> bool {
+        m.bus.ffta_battle_mouse.interprets(pc) || m.ffta_sprite_interpret(pc)
+    }
+}
 impl Engine {
     pub fn new(rom: Vec<u8>) -> Self {
-        let rom_cache_key=gba_core::ffta_rom::digest(&rom);
+        let runner=Runner::new(&rom);
         let mouse=gba_core::ffta_mouse::LanguageMouse::new(&rom,false);
-        Self {battle_hud_pixels:Default::default(),battle_hud_motion:Default::default(),ui_motion:Default::default(),ui_scene:Default::default(),ui_pixels:Vec::new(),panel_pixels:Vec::new(),ui_auxiliary:Default::default(),ui_pack_cache:Default::default(),saves:None,save_pixels:Vec::new(),presentation_pixels:Vec::new(),save_held:0,rate_phase:0,rate_units:0,mouse,touch_enabled:false,ui_base:240.,ui_export_ns:0,ui_window:(240,160),world_rect:[0.,0.,240.,160.],machine: Box::new(Machine::new(rom)), code: None, extensions: Vec::new(), pending: None,
-            missed: BTreeSet::new(), adaptive: cfg!(target_os="android"), pixels: Vec::new(),
-            audio: Vec::with_capacity(4096), pcm: crate::audio::Audio::default(), native_blocks: 0,
-            fallback_steps: 0, frame_ns: 0, prepare_ms: 0, save_path: None, cache_dir: None, cache_hit: false,
-            rom_cache_key }
+        Self {battle_hud_pixels:Default::default(),battle_hud_motion:Default::default(),ui_motion:Default::default(),ui_scene:Default::default(),ui_pixels:Vec::new(),panel_pixels:Vec::new(),ui_auxiliary:Default::default(),ui_pack_cache:Default::default(),saves:None,save_pixels:Vec::new(),presentation_pixels:Vec::new(),save_held:0,rate_phase:0,rate_units:0,mouse,touch_enabled:false,ui_base:240.,ui_export_ns:0,ui_window:(240,160),world_rect:[0.,0.,240.,160.],machine: Box::new(Machine::new(rom)), runner,
+            pixels: Vec::new(),
+            audio: Vec::with_capacity(4096), pcm: crate::audio::Audio::default(),
+            frame_ns: 0, save_path: None, cache_dir: None }
     }
+    /// Code compiled on a computer from this very ROM (personal builds only) skips the preparation.
     pub fn prepare(&mut self) -> Result<(), String> {
-        let start = Instant::now();
-        let hit=self.cache_path("base").is_some_and(|path|valid_cache(&path));
-        // Only the current build's cache for the current ROM is kept: older
-        // tags, other ROM keys and (on a miss) stale hot objects are deleted.
-        if let Some(directory)=&self.cache_dir {
-            sweep_stale_cache(directory,env!("FFTA_ANDROID_CACHE_TAG"),&self.rom_cache_key,hit);
-        }
-        if let Some(path)=self.cache_path("base") {
-            if hit {
-                if let Ok(code)=compiler::load_object(&path) {
-                    self.code=Some(code);
-                    self.cache_hit=true;
-                    for index in 0..16 {
-                        if let Some(hot)=self.cache_path(&format!("hot-{index}")) {
-                            if valid_cache(&hot) {
-                                if let Ok(code)=compiler::load_object(&hot) {
-                                    self.code.as_mut().unwrap().blocks.extend(code.blocks.iter().map(|(k,v)|(*k,*v)));
-                                    self.extensions.push(code);
-                                }
-                            }
-                        }
-                    }
-                    self.prepare_ms=start.elapsed().as_millis() as u64;
-                    status("Ready (cached game)");
-                    return Ok(());
-                }
-            }
-        }
-        status("Profiling boot code (90 frames)...");
         mem::set_extra(0);
         mem::set_extra_y(0);
-        // Separate machine: preparation never advances the user's game/save.
-        let mut profile = Machine::new(self.machine.bus.rom.clone());
-        if let Some(save) = self.machine.bus.save_data() { profile.bus.load_save_data(save); }
-        let mut seeds = BTreeSet::from([0x08000000]);
-        for frame in 0..90 {
-            let before = profile.bus.frames;
-            let mut previous_end = u32::MAX;
-            for _ in 0..MAX_STEPS {
-                let pc = profile.cpu.regs[15];
-                if matches!(pc >> 24, 2 | 3 | 8) && pc != previous_end {
-                    seeds.insert(pc | profile.cpu.thumb() as u32);
-                }
-                previous_end = pc.wrapping_add(if profile.cpu.thumb() {2} else {4});
-                profile.step();
-                if profile.bus.frames != before { break; }
+        match self.runner.load_precompiled(Path::new("librcg_game.so")) {
+            Ok(()) => {
+                status(format!("Ready: {} native blocks compiled on a computer", self.runner.block_count()));
+                return Ok(());
             }
-            profile.bus.audio_buf.clear();
-            if frame % 15 == 0 { status(format!("Profiling boot: {frame}/90 frames")); }
+            Err(error) => if cfg!(debug_assertions) { eprintln!("{error}"); }
         }
-        status("Discovering native ARM/Thumb blocks...");
-        let view = recomp_core::analyze::View { rom: &profile.bus.rom, ewram: Some(&profile.bus.ewram), iwram: Some(&profile.bus.iwram), bios: None };
-        let analysis = recomp_core::analyze::analyze(&view, &seeds.into_iter().collect::<Vec<_>>());
-        let object=self.cache_path("base");
-        self.code = Some(compiler::compile(&analysis, &view, object.as_deref(), |done, total| {
-            status(format!("Compiling native blocks: {done}/{total}"));
-        })?);
-        if let Some(path)=&object { seal_cache(path)?; }
-        self.prepare_ms = start.elapsed().as_millis() as u64;
-        status(format!("Ready: {} native blocks, {} ms", self.code.as_ref().unwrap().blocks.len(), self.prepare_ms));
-        Ok(())
+        self.runner.cache_dir = self.cache_dir.clone();
+        self.runner.prepare(&self.machine, &[], |_| 0x3ff, &|message| status(message))
     }
     pub fn frame(&mut self, count: usize, extra_x: usize, extra_y: usize, sound: bool) -> Result<(), String> {
         self.frame_audio(count,extra_x,extra_y,if sound{1}else{0})
@@ -158,7 +105,7 @@ impl Engine {
     fn frame_batch(&mut self,count:usize,speed_half:usize,extra_x:usize,extra_y:usize,mode:u32)->Result<(),String>{
         let start = Instant::now();
         self.update_saves()?;
-        self.collect_compilation();
+        self.runner.collect(&|message| status(message));
         mem::set_extra(extra_x);
         mem::set_extra_y(extra_y);
         self.machine.bus.ffta_dialogue.battle_hud_overlay=true;
@@ -178,34 +125,7 @@ impl Engine {
             let m = &mut *self.machine;
             let keys=self.mouse.keys(&mut m.bus,physical);
             m.bus.keys = gba_core::ffta_battle_mouse::keys(&mut m.bus,keys);
-            m.bus.frame_ready = false;
-            let mut previous_end = u32::MAX;
-            for _ in 0..MAX_STEPS {
-                if m.bus.frame_ready { break; }
-                let pc = m.cpu.regs[15];
-                let native = if m.bus.halted
-                    || (pc == gba_core::machine::IRQ_RETURN_ADDR && m.cpu.mode() == gba_core::Mode::Irq)
-                    || (m.bus.irq_pending() && !m.cpu.flag(FLAG_I))
-                    || m.bus.ffta_battle_mouse.interprets(pc) || m.ffta_sprite_interpret(pc) { None }
-                    else { self.code.as_ref().and_then(|code| code.blocks.get(&(pc | m.cpu.thumb() as u32))).copied() };
-                if let Some(function) = native {
-                    if let Some(h) = m.bus.mp2k.as_deref() {
-                        let key = pc | m.cpu.thumb() as u32;
-                        if h.active && h.hook_match(key) { m.bus.mp2k_frame_hook(key); }
-                    }
-                    function(&gba_core::capi::RT_API, m as *mut _ as *mut _);
-                    self.native_blocks += 1;
-                    previous_end = u32::MAX;
-                } else {
-                    if self.adaptive && pc != previous_end && matches!(pc>>24,2|3|8) && self.missed.len()<2048
-                        && self.code.as_ref().is_some_and(|code|!code.blocks.contains_key(&(pc|m.cpu.thumb() as u32))) {
-                        self.missed.insert(pc | m.cpu.thumb() as u32);
-                    }
-                    previous_end = pc.wrapping_add(if m.cpu.thumb(){2}else{4});
-                    m.step(); self.fallback_steps += 1;
-                }
-            }
-            if !m.bus.frame_ready { return Err(format!("Frame stalled at PC {:08x}", m.cpu.regs[15])); }
+            self.runner.frame(m, &mut FftaHooks)?;
             self.pcm.feed(&m.bus.audio_buf);
             m.bus.audio_buf.clear();
         }
@@ -225,49 +145,8 @@ impl Engine {
         }
         self.prepare_ui();
         self.frame_ns = start.elapsed().as_nanos() as u64;
-        if self.adaptive && self.machine.bus.frames % 120 < count as u64 { self.start_compilation(); }
+        if self.machine.bus.frames % 120 < count as u64 { self.runner.compile_missed(&self.machine); }
         Ok(())
-    }
-    fn collect_compilation(&mut self) {
-        let result = self.pending.as_ref().and_then(|rx|rx.try_recv().ok());
-        if let Some(result) = result {
-            self.pending = None;
-            match result {
-                Ok(code) => {
-                    if let Some(primary) = &mut self.code { primary.blocks.extend(code.blocks.iter().map(|(k,v)|(*k,*v))); }
-                    self.extensions.push(code);
-                }
-                Err(error) => status(format!("Background compiler: {error}; interpreter remains available")),
-            }
-        }
-    }
-    fn start_compilation(&mut self) {
-        if self.pending.is_some() || self.code.is_none() || self.missed.is_empty() || self.extensions.len()>=16 { return; }
-        let seeds=std::mem::take(&mut self.missed);
-        let rom=self.machine.bus.rom.clone();
-        let ewram=self.machine.bus.ewram.clone();
-        let iwram=self.machine.bus.iwram.clone();
-        let object=self.cache_path(&format!("hot-{}",self.extensions.len()));
-        let (tx,rx)=std::sync::mpsc::channel();
-        self.pending=Some(rx);
-        std::thread::spawn(move || {
-            #[cfg(target_os="android")]
-            unsafe { libc::setpriority(libc::PRIO_PROCESS,0,10); }
-            let view=recomp_core::analyze::View{rom:&rom,ewram:Some(&ewram),iwram:Some(&iwram),bios:None};
-            let mut analysis=recomp_core::analyze::analyze(&view,&seeds.iter().copied().collect::<Vec<_>>());
-            // Only observed misses are compiled; generated RAM blocks keep content guards.
-            analysis.blocks.retain(|block|seeds.contains(&block.key()));
-            let result=compiler::compile(&analysis,&view,object.as_deref(),|_,_|{}).and_then(|code|{
-                if let Some(path)=&object{seal_cache(path)?;}
-                Ok(code)
-            });
-            let _=tx.send(result);
-        });
-    }
-    fn cache_path(&self,kind:&str)->Option<PathBuf> {
-        let directory=self.cache_dir.as_ref()?;
-        if std::fs::create_dir_all(directory).is_err(){return None;}
-        Some(directory.join(format!("{kind}-{}-{}.o",env!("FFTA_ANDROID_CACHE_TAG"),self.rom_cache_key)))
     }
     pub(crate) fn prepare_ui(&mut self){
         gba_core::ffta_battle_hud::capture_layers(&self.machine.bus,&mut self.battle_hud_pixels);
@@ -336,7 +215,7 @@ impl Engine {
         if self.saves.is_none(){if let Some(path)=&self.save_path {
             let name=if path.file_name().is_some_and(|n|n=="benchmark.sav"){"benchmark-saves"}else{"Saves"};
             let dir=path.parent().unwrap_or(std::path::Path::new(".")).join(name);
-            self.saves=Some(crate::save_states::AutoSave::new_at(&path.to_string_lossy(),&self.rom_cache_key,dir));
+            self.saves=Some(crate::save_states::AutoSave::new_at(&path.to_string_lossy(),self.runner.rom_key(),dir));
         }}
     }
     fn update_saves(&mut self)->Result<(),String>{
@@ -407,9 +286,9 @@ impl Engine {
         let hash = self.pixels.iter().fold(0xcbf29ce484222325u64, |h,p| (h ^ *p as u32 as u64).wrapping_mul(0x100000001b3));
         let oam_hash=self.machine.bus.oam.iter().fold(0xcbf29ce484222325u64,|h,&v|(h^v as u64).wrapping_mul(0x100000001b3));
         format!("UI FNV64: {ui_hash:016x}\nOAM FNV64: {oam_hash:016x}\nBackend: {}\nNative blocks: {}\nNative dispatches: {}\nInterpreter fallback instructions: {}\nFrames: {}\nLast frame CPU: {:.2} ms\nPreparation: {} ms\nRender: {}x{}\nFramebuffer FNV64: {hash:016x}\nPC: {:08x}\nGame audio: real GBA PCM 65536 -> 48000 Hz\nCache hit: {}\n", 
-            if self.code.is_some() {"libtcc in-process native blocks"} else {"cached interpreter (not recompiled)"},
-            self.code.as_ref().map_or(0,|c|c.blocks.len()),self.native_blocks,self.fallback_steps,self.machine.bus.frames,
-            self.frame_ns as f64/1e6,self.prepare_ms,mem::render_width(),mem::render_height(),self.machine.cpu.regs[15],self.cache_hit)
+            if self.runner.precompiled {"blocks compiled on a computer"} else if self.runner.ready() {"libtcc in-process native blocks"} else {"cached interpreter (not recompiled)"},
+            self.runner.block_count(),self.runner.native_blocks,self.runner.fallback_steps,self.machine.bus.frames,
+            self.frame_ns as f64/1e6,self.runner.prepare_ms,mem::render_width(),mem::render_height(),self.machine.cpu.regs[15],self.runner.cache_hit)
     }
 }
 pub(crate) fn rgba_colors()->&'static[i32]{
@@ -421,55 +300,9 @@ pub(crate) fn rgba_colors()->&'static[i32]{
         (0xff000000|(r<<16)|(g<<8)|b) as i32
     }).collect::<Vec<_>>().into_boxed_slice())
 }
-/// Deletes compiled objects (`base-*`/`hot-*` `.o` and their `.sha256`) that
-/// are not the current build tag + ROM key. With `keep_hot=false` (base cache
-/// miss, a recompilation follows) the current hot objects are deleted too.
-fn sweep_stale_cache(directory:&std::path::Path,tag:&str,key:&str,keep_hot:bool){
-    let Ok(entries)=std::fs::read_dir(directory) else {return};
-    let suffix=format!("-{tag}-{key}");
-    for entry in entries.flatten() {
-        let name=entry.file_name();
-        let Some(name)=name.to_str() else {continue};
-        let Some(stem)=name.strip_suffix(".o").or_else(||name.strip_suffix(".sha256")) else {continue};
-        let current=if let Some(kind)=stem.strip_suffix(&suffix) {
-            kind=="base" || (keep_hot && kind.strip_prefix("hot-").and_then(|i|i.parse::<usize>().ok()).is_some_and(|i|i<16))
-        } else {false};
-        if !current && (stem.starts_with("base-") || stem.starts_with("hot-")) {
-            let _=std::fs::remove_file(entry.path());
-        }
-    }
-}
-fn seal_cache(path:&std::path::Path)->Result<(),String>{
-    let data=std::fs::read(path).map_err(|e|e.to_string())?;
-    std::fs::write(path.with_extension("sha256"),gba_core::ffta_rom::digest(&data)).map_err(|e|e.to_string())
-}
-fn valid_cache(path:&std::path::Path)->bool{
-    if !std::fs::metadata(path).is_ok_and(|meta|meta.len()>0 && meta.len()<64*1024*1024){return false;}
-    match (std::fs::read(path),std::fs::read_to_string(path.with_extension("sha256"))){
-        (Ok(data),Ok(hash))=>gba_core::ffta_rom::digest(&data)==hash,
-        _=>false,
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn stale_compiled_caches_are_swept(){
-        let dir=std::env::temp_dir().join(format!("ffta-cache-sweep-{}",std::process::id()));
-        let _=std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let files=["base-new-rom.o","base-new-rom.sha256","hot-0-new-rom.o","hot-0-new-rom.sha256",
-            "base-old-rom.o","base-old-rom.sha256","hot-3-old-rom.o","base-new-other.o","hot-16-new-rom.o",
-            "audio.bin","notes.o"];
-        for f in files {std::fs::write(dir.join(f),b"x").unwrap();}
-        let left=|dir:&std::path::Path|{let mut v:Vec<String>=std::fs::read_dir(dir).unwrap().flatten()
-            .map(|e|e.file_name().to_string_lossy().into_owned()).collect();v.sort();v};
-        sweep_stale_cache(&dir,"new","rom",true);
-        assert_eq!(left(&dir),["audio.bin","base-new-rom.o","base-new-rom.sha256","hot-0-new-rom.o","hot-0-new-rom.sha256","notes.o"]);
-        sweep_stale_cache(&dir,"new","rom",false);
-        assert_eq!(left(&dir),["audio.bin","base-new-rom.o","base-new-rom.sha256","notes.o"]);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
     #[test]
     fn cached_color_conversion_matches_every_hardware_color(){
         for pixel in 0u32..65536{
@@ -491,7 +324,7 @@ mod tests {
             let keys = if frame % 2 == 0 {0x3fe} else {0x3ff};
             KEYS.store(keys, Ordering::Relaxed);
             reference.bus.keys = keys as u16;
-            reference.run_frame(MAX_STEPS);
+            reference.run_frame(recomp_runtime::MAX_STEPS);
             mobile.frame(1,0,0,false).unwrap();
             assert_eq!(mobile.machine.bus.framebuffer, reference.bus.framebuffer);
             assert_eq!(mobile.machine.bus.oam, reference.bus.oam);
@@ -524,7 +357,7 @@ mod tests {
         let rom = std::fs::read(std::env::var_os("GBA_TEST_ROM").expect("GBA_TEST_ROM")).unwrap();
         let frames:u64=std::env::var("GBA_TEST_FRAMES").ok().and_then(|v|v.parse().ok()).unwrap_or(1800);
         let mut native = Engine::new(rom);
-        native.adaptive = false; // background compilation would make block boundaries depend on timing
+        native.runner.adaptive = false; // background compilation would make block boundaries depend on timing
         native.cache_dir = std::env::var_os("FFTA_ANDROID_CACHE_TEST").map(PathBuf::from);
         native.prepare().unwrap();
         let fnv=|h:u64,b:u64|(h^b).wrapping_mul(0x100000001b3);
@@ -540,7 +373,7 @@ mod tests {
             h=native.machine.cpu.regs.iter().fold(h,|h,&r|fnv(h,r as u64));
             writeln!(out,"{frame} {h:016x} {}",bus.clock).unwrap();
         }
-        assert!(native.native_blocks>0);
+        assert!(native.runner.native_blocks>0);
         if let Some(path)=std::env::var_os("GBA_TEST_HASHES") {std::fs::write(path,out).unwrap();}
         println!("{frames} frames, {:.2} ms/frame\n{}",total as f64/1e6/frames as f64,native.diagnostics());
     }
@@ -551,7 +384,7 @@ mod tests {
         assert!(verify_rom(&rom));
         let mut mobile = Engine::new(rom.clone());
         let mut reference = Machine::new(rom);
-        mobile.adaptive = true;
+        mobile.runner.adaptive = true;
         let cache = std::env::var_os("FFTA_ANDROID_CACHE_TEST").map(PathBuf::from);
         mobile.cache_dir = cache.clone();
         println!("FFTA_ANDROID test: preparing native code");
@@ -559,17 +392,17 @@ mod tests {
         if cache.is_some() {
             let mut warm=Engine::new(mobile.machine.bus.rom.clone());
             warm.cache_dir=cache;
-            warm.adaptive=true;
+            warm.runner.adaptive=true;
             warm.prepare().unwrap();
-            assert!(warm.cache_hit,"warm start must load objects without profiling/recompiling");
-            println!("FFTA_ANDROID warm cache hit: {} ms",warm.prepare_ms);
+            assert!(warm.runner.cache_hit,"warm start must load objects without profiling/recompiling");
+            println!("FFTA_ANDROID warm cache hit: {} ms",warm.runner.prepare_ms);
             mobile=warm;
         }
-        println!("FFTA_ANDROID test: prepared {} blocks", mobile.code.as_ref().unwrap().blocks.len());
+        println!("FFTA_ANDROID test: prepared {} blocks", mobile.runner.block_count());
         mobile.configure_touch(false,240.,1.,1.);
         for _ in 0..600 {
             KEYS.store(0x3ff,Ordering::Relaxed);
-            reference.run_frame(MAX_STEPS);
+            reference.run_frame(recomp_runtime::MAX_STEPS);
             reference.bus.audio_buf.clear();
             mobile.frame(1,0,0,false).unwrap();
             assert_eq!(mobile.machine.bus.framebuffer,reference.bus.framebuffer,"frame {}",reference.bus.frames);
@@ -590,7 +423,7 @@ mod tutorial_replay_tests {
     fn tutorial_characters_replay() {
         use std::io::Write;
         let rom=std::fs::read(std::env::var_os("FFTA_TEST_ROM").unwrap()).unwrap();assert!(verify_rom(&rom));
-        let mut engine=Engine::new(rom);engine.adaptive=true;
+        let mut engine=Engine::new(rom);engine.runner.adaptive=true;
         engine.machine.bus.load_save_data(&std::fs::read(std::env::var_os("FFTA_TEST_SAVE").unwrap()).unwrap());
         engine.prepare().unwrap();
         engine.configure_touch(false,240.,1.,1.);

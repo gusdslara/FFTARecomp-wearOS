@@ -102,7 +102,8 @@ extern "C" fn rt_guard(m: *mut core::ffi::c_void, addr: u32, len: u32, expect: u
         mach!(m).ffta_log_instruction(addr, true);
         return 1;
     }
-    let bus = &mut mach!(m).bus;
+    let machine = mach!(m);
+    let bus = &mut machine.bus;
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let off = (addr & 0x7FFF) as usize;
     let eoff = (addr & 0x3_FFFF) as usize;
@@ -121,6 +122,10 @@ extern "C" fn rt_guard(m: *mut core::ffi::c_void, addr: u32, len: u32, expect: u
             h ^= crate::Bus::read8(bus, addr.wrapping_add(i)) as u64;
             h = h.wrapping_mul(0x1_0000_01b3);
         }
+    }
+    if h != expect {
+        machine.guard_miss = addr | machine.cpu.thumb() as u32;
+        machine.guard_found = h;
     }
     (h == expect) as u32
 }

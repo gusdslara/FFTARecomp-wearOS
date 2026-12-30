@@ -19,5 +19,5 @@ fn main() {
         for byte in fs::read(file).unwrap() {hash=(hash^byte as u64).wrapping_mul(0x100000001b3)}
     }
     for byte in std::env::var("TARGET").unwrap().bytes(){hash=(hash^byte as u64).wrapping_mul(0x100000001b3)}
-    println!("cargo:rustc-env=FFTA_ANDROID_CACHE_TAG={hash:016x}");
+    println!("cargo:rustc-env=RECOMP_CACHE_TAG={hash:016x}");
 }

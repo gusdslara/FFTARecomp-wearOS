@@ -95,6 +95,28 @@ pub fn compile(analysis: &Analysis, view: &View, object: Option<&Path>, progress
 pub fn load_object(path: &Path) -> Result<NativeCode,String> {
     build(None,Some(path),None,&|_,_|{})
 }
+/// Every group of blocks in a library made by `rcg-export` and a C compiler, or why it is unusable.
+pub fn load_precompiled(path: &Path, rom_sha256: &str) -> Result<Vec<NativeCode>,String> {
+    #[repr(C)]
+    struct Part { blocks: *const RcgBlock, count: *const u64 }
+    unsafe {
+        let open = || Library::new(path).map_err(|e| format!("Load precompiled game: {e}"));
+        let library = open()?;
+        let abi = **library.get::<*const u32>(b"rcg_abi\0").map_err(|e| e.to_string())?;
+        if abi != crate::PRECOMPILED_ABI { return Err(format!("Precompiled game uses ABI {abi}, not {}",crate::PRECOMPILED_ABI)); }
+        let made_from = std::ffi::CStr::from_ptr(*library.get::<*const c_char>(b"rcg_rom_sha256\0").map_err(|e| e.to_string())?);
+        if made_from.to_bytes() != rom_sha256.as_bytes() { return Err("Precompiled game was made from another ROM".into()); }
+        let count = **library.get::<*const u32>(b"rcg_part_count\0").map_err(|e| e.to_string())?;
+        if count==0 || count>256 { return Err("Precompiled game has no code".into()); }
+        let parts = std::slice::from_raw_parts(*library.get::<*const Part>(b"rcg_parts\0").map_err(|e| e.to_string())?,count as usize);
+        unsafe extern "C" fn nothing(_:State) {}
+        parts.iter().map(|part|{
+            let mut blocks = PcMap::default();
+            for block in std::slice::from_raw_parts(part.blocks,*part.count as usize) { blocks.insert(block.key,block.func); }
+            Ok(NativeCode { blocks, state: std::ptr::null_mut(), delete: nothing, _library: open()?, errors: Box::default() })
+        }).collect()
+    }
+}
 fn build(input: Option<(&Analysis,&View)>, file: Option<&Path>, object: Option<&Path>, progress: &dyn Fn(usize,usize)) -> Result<NativeCode,String> {
     unsafe {
         #[cfg(target_os = "android")]

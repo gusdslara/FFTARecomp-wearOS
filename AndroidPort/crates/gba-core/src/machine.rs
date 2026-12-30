@@ -29,6 +29,11 @@ pub struct Machine {
     pub bus: MemMap,
     /// Decode memoization (content-keyed; see `exec::DecodeCache`).
     pub decode_cache: exec::DecodeCache,
+    /// Key (address | Thumb) of the last recompiled RAM block that refused to run because the code
+    /// under it changed. Host-only: written by the content guard, read by the dispatch loop.
+    pub guard_miss: u32,
+    /// Hash of the bytes that block found in place of its own.
+    pub guard_found: u64,
 }
 
 /// What a single `step` did — callers use it for tracing and loop detection.
@@ -80,6 +85,8 @@ impl Machine {
             cpu: Cpu::new(),
             bus: MemMap::new(rom),
             decode_cache: exec::DecodeCache::default(),
+            guard_miss: 0,
+            guard_found: 0,
         }
     }
 

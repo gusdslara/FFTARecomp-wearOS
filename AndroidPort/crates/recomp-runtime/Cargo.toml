@@ -1,0 +1,18 @@
+[package]
+name = "recomp-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Runs recompiled GBA code: on-device TinyCC, blocks compiled ahead of time on a computer, and their dispatch loop"
+
+[dependencies]
+gba-core = { path = "../gba-core" }
+recomp-core = { path = "../recomp-core" }
+libloading = "0.8"
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "rcg-export"
+path = "src/bin/rcg_export.rs"

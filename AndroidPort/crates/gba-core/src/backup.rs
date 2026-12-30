@@ -26,6 +26,10 @@ pub enum BackupKind {
 
 /// Scan an image for the SDK backup ID strings.
 pub fn detect(rom: &[u8]) -> BackupKind {
+    // Super Monkey Ball Jr. links the Flash, SRAM and EEPROM libraries; the cartridge has EEPROM.
+    if rom.get(0xAC..0xAF) == Some(b"ALU") {
+        return BackupKind::Eeprom;
+    }
     let find = |needle: &[u8]| rom.windows(needle.len()).any(|w| w == needle);
     // Order matters: FLASH1M before FLASH (prefix), specific before generic.
     if find(b"FLASH1M_V") {
@@ -273,6 +277,10 @@ mod tests {
         assert_eq!(detect(b"..EEPROM_V11.."), BackupKind::Eeprom);
         assert_eq!(detect(b"..SRAM_V100"), BackupKind::Sram);
         assert_eq!(detect(b"nothing"), BackupKind::None);
+        let mut monkey_ball = vec![0; 0xC0];
+        monkey_ball[0xAC..0xB0].copy_from_slice(b"ALUE");
+        monkey_ball.extend(b"EEPROM_V122 FLASH_V126 SRAM_V112");
+        assert_eq!(detect(&monkey_ball), BackupKind::Eeprom);
     }
 
     #[test]
