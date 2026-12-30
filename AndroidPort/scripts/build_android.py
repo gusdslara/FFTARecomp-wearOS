@@ -1,6 +1,7 @@
-"""Build Android ARM64 Rust + separately loaded TinyCC, then package the APK.
+"""Build the Android Rust core + separately loaded TinyCC (64 and 32 bits), then package the APK.
 
-Windows host: Android SDK/NDK, Rust aarch64-linux-android, Java, and a host
+Windows host: Android SDK/NDK, Rust aarch64-linux-android
+and armv7-linux-androideabi, Java, and a host
 C compiler (gcc/clang) are required. All downloaded/generated code stays in target.
 """
 from pathlib import Path
@@ -21,6 +22,17 @@ ROOT = Path(__file__).resolve().parents[1]
 GRADLE = [ROOT / 'android/gradlew.bat'] if WINDOWS else ['sh', ROOT / 'android/gradlew']
 REV = '43c7708b85681a2fd4451c8a541af4494a8919b2'
 ARCHIVE_SHA256 = 'f660447b16d6e0efe27ba8a9122aa45ee950f84b574eeb8dd1e86bc8ad34c0ea'
+
+# TinyCC generates code for the ABI it is built for, so each ABI ships its own libtcc.so. Most
+# Galaxy Watches run a 32-bit userspace even on 64-bit cores: they need armeabi-v7a.
+ABIS = {
+    'arm64-v8a': {'rust': 'aarch64-linux-android', 'clang': 'aarch64-linux-android24',
+                  'interp': '/system/bin/linker64', 'defines': '#define TCC_TARGET_ARM64 1\n'},
+    # EABI, VFP registers, soft-float calling convention (Android's armeabi-v7a).
+    'armeabi-v7a': {'rust': 'armv7-linux-androideabi', 'clang': 'armv7a-linux-androideabi24',
+                    'interp': '/system/bin/linker',
+                    'defines': '#define TCC_TARGET_ARM 1\n#define TCC_ARM_EABI 1\n#define TCC_ARM_VFP 1\n'},
+}
 
 
 def run(args, **kwargs):
@@ -51,39 +63,43 @@ def build(sdk, ndk, native_only=False, wear=False, release=False):
                 if not target.is_relative_to(cache.resolve()):
                     raise RuntimeError('Invalid archive path')
             files.extractall(cache)
-    config = '''#define TCC_VERSION "0.9.28-43c7708"
-#define TCC_TARGET_ARM64 1
-#define TCC_TARGET_ANDROID 1
-#define CONFIG_TCCDIR ""
-#define CONFIG_TCC_SYSINCLUDEPATHS ""
-#define CONFIG_TCC_LIBPATHS ""
-#define CONFIG_TCC_CRTPREFIX ""
-#define CONFIG_TCC_ELFINTERP "/system/bin/linker64"
-#define CONFIG_TCC_PREDEFS 1
-'''
-    (source / 'config.h').write_text(config)
     host_cc = shutil.which('gcc') or shutil.which('clang')
     if not host_cc:
         raise RuntimeError('A host gcc or clang is required to build TinyCC c2str')
     run([host_cc, '-DC2STR', source / 'conftest.c', '-o', cache / f'c2str{EXE}'])
     run([cache / f'c2str{EXE}', source / 'include/tccdefs.h', source / 'tccdefs_.h'])
-    libraries = ROOT / 'android/app/src/main/jniLibs/arm64-v8a'
-    libraries.mkdir(parents=True, exist_ok=True)
-    run([bin_dir / f'clang{EXE}', '--target=aarch64-linux-android24', '-shared', '-fPIC', '-O2',
-         '-Wl,-z,max-page-size=16384', '-Wl,-soname,libtcc.so', '-o', libraries / 'libtcc.so',
-         source / 'libtcc.c', '-ldl', '-lm'])
     env = os.environ.copy()
-    env['CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER'] = str(bin_dir / ('aarch64-linux-android24-clang.cmd' if WINDOWS else 'aarch64-linux-android24-clang'))
-    run(['cargo', 'build', '--release', '--locked', '-p', 'gba-android',
-         '--target', 'aarch64-linux-android'], env=env)
-    native = ROOT / 'target/aarch64-linux-android/release/libgba_android.so'
-    shutil.copy2(native, libraries / native.name)
+    configs = {}
+    for abi, target in ABIS.items():
+        configs[abi] = f'''#define TCC_VERSION "0.9.28-43c7708"
+{target['defines']}#define TCC_TARGET_ANDROID 1
+#define CONFIG_TCCDIR ""
+#define CONFIG_TCC_SYSINCLUDEPATHS ""
+#define CONFIG_TCC_LIBPATHS ""
+#define CONFIG_TCC_CRTPREFIX ""
+#define CONFIG_TCC_ELFINTERP "{target['interp']}"
+#define CONFIG_TCC_PREDEFS 1
+'''
+        (source / 'config.h').write_text(configs[abi])
+        libraries = ROOT / 'android/app/src/main/jniLibs' / abi
+        libraries.mkdir(parents=True, exist_ok=True)
+        run([bin_dir / f'clang{EXE}', f"--target={target['clang']}", '-shared', '-fPIC', '-O2',
+             '-Wl,-z,max-page-size=16384', '-Wl,-soname,libtcc.so', '-o', libraries / 'libtcc.so',
+             source / 'libtcc.c', '-ldl', '-lm'])
+        linker = 'CARGO_TARGET_' + target['rust'].upper().replace('-', '_') + '_LINKER'
+        env[linker] = str(bin_dir / (f"{target['clang']}-clang" + ('.cmd' if WINDOWS else '')))
+        run(['cargo', 'build', '--release', '--locked', '-p', 'gba-android',
+             '--target', target['rust']], env=env)
+        native = ROOT / 'target' / target['rust'] / 'release/libgba_android.so'
+        shutil.copy2(native, libraries / native.name)
     # Supply complete upstream source + build settings with the replaceable LGPL library.
     notices = ROOT / 'android/app/src/main/assets/licenses/tinycc'
     notices.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / 'COPYING', notices / 'COPYING')
     shutil.copy2(archive, notices / 'source.zip')
-    (notices / 'config.h').write_text(config)
+    (notices / 'config.h').unlink(missing_ok=True)
+    for abi, config in configs.items():
+        (notices / f'config-{abi}.h').write_text(config)
     shutil.copy2(Path(__file__), notices / 'build_android.py')
     (notices / 'SOURCE.txt').write_text(
         f'TinyCC {REV}\nhttps://github.com/TinyCC/tinycc/tree/{REV}\n'
@@ -114,7 +130,7 @@ def build(sdk, ndk, native_only=False, wear=False, release=False):
              '--console=plain'], env=env)
         suffix = '' if release else '-preview'
         outputs = (
-            (f'android/wear/build/outputs/apk/{kind}/wear-{kind}.apk', f'FFTARecomp-wearos-arm64{suffix}.apk'),
+            (f'android/wear/build/outputs/apk/{kind}/wear-{kind}.apk', f'FFTARecomp-wearos{suffix}.apk'),
             (f'android/companion/build/outputs/apk/{kind}/companion-{kind}.apk', f'FFTARecomp-wearos-companion{suffix}.apk'),
         )
         for built, name in outputs:

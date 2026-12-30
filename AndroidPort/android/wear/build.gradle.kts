@@ -35,10 +35,11 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 30
         targetSdk = 35
-        versionCode = 43
-        versionName = "3.1-wear.6"
-        // TinyCC emits ARM64 at runtime, so the watch must run a 64-bit userspace.
-        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 44
+        versionName = "3.1-wear.7"
+        // TinyCC emits code for the ABI it was built for, so both are packaged. Most Galaxy Watches
+        // run a 32-bit userspace.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
