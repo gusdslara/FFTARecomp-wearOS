@@ -54,7 +54,8 @@ impl Game {
         if rom.len() < 192 { return Err("Not a GBA ROM".into()); }
         gba_core::mem::set_extra(0);
         gba_core::mem::set_extra_y(0);
-        let runner = Runner::new(&rom);
+        let mut runner = Runner::new(&rom);
+        runner.adaptive = true;
         let mut game = Self { machine: Box::new(Machine::new(rom)), runner, interpret: false, audio: Vec::new(),
             save, written: Vec::new(), seen: Vec::new(), settled: 0 };
         if let Some(path) = &game.save {
