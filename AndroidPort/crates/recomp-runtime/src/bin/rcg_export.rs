@@ -65,7 +65,7 @@ fn main() -> Result<(), String> {
     let machine = gba_core::Machine::new(rom);
     let snapshots = profile::run(&machine, &seeds, frames, script, &|message| eprintln!("{message}"));
     let mut table = format!(
-        "#include <stdint.h>\nstruct RtApi;\ntypedef struct { uint32_t key; uint32_t (*func)(const struct RtApi*, void*); } RcgBlock;\n#define EXPORT __attribute__((visibility(\"default\")))\n\
+        "#include <stdint.h>\nstruct RtApi;\ntypedef struct {{ uint32_t key; uint32_t (*func)(const struct RtApi*, void*); }} RcgBlock;\n#define EXPORT __attribute__((visibility(\"default\")))\n\
          EXPORT const uint32_t rcg_abi = {PRECOMPILED_ABI};\nEXPORT const char rcg_rom_sha256[] = \"{digest}\";\n\
          EXPORT const char rcg_personal_build[] = \"RECOMP_PERSONAL_BUILD\";\n\
          EXPORT const uint32_t rcg_part_count = {};\n", snapshots.len());

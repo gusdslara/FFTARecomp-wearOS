@@ -1,0 +1,14 @@
+[package]
+name = "recomp-capi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C interface to the GBA recompiler, for game shells written in C or C++"
+
+[lib]
+name = "recomp_gba"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gba-core = { path = "../gba-core" }
+recomp-runtime = { path = "../recomp-runtime" }

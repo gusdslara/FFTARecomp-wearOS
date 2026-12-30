@@ -29,8 +29,8 @@ pub struct RtApi {
     pub write16: extern "C" fn(*mut core::ffi::c_void, u32, u32),
     pub write32: extern "C" fn(*mut core::ffi::c_void, u32, u32),
     pub tick: extern "C" fn(*mut core::ffi::c_void, u32),
-    /// Content guard for RAM-translated blocks: returns 1 iff the FNV-1a
-    /// hash of `len` guest bytes at `addr` equals `expect`. One call per
+    /// Content guard for RAM-translated blocks: returns 1 iff the
+    /// `guard_hash` of `len` guest bytes at `addr` equals `expect`. One call per
     /// block entry; hashes the IWRAM slice directly on the fast path.
     pub guard: extern "C" fn(*mut core::ffi::c_void, u32, u32, u64) -> u32,
     /// Chain gate: returns 1 when chained native code must return to
@@ -90,6 +90,18 @@ fn native_write_hint(m: &mut Machine, addr: u32) {
     }
 }
 
+/// Content hash of RAM-resident code, checked on every entry of a translated RAM block: FNV-1a over
+/// little-endian words (then the odd bytes), so it costs a quarter of the bytewise form.
+pub fn guard_hash(bytes: &[u8]) -> u64 {
+    let words = bytes.chunks_exact(4);
+    let tail = words.remainder();
+    let step = |h: u64, v: u64| (h ^ v).wrapping_mul(0x1_0000_01b3);
+    let h = words.fold(0xcbf2_9ce4_8422_2325, |h, w| step(h, u32::from_le_bytes(w.try_into().unwrap()) as u64));
+    // FNV only carries upwards: fold the high half back so late high bits still count.
+    let h = tail.iter().fold(h, |h, &b| step(h, b as u64));
+    h ^ (h >> 32)
+}
+
 extern "C" fn rt_guard(m: *mut core::ffi::c_void, addr: u32, len: u32, expect: u64) -> u32 {
     if len == 0 && expect == crate::ffta_rom::HOOK_TAG {
         mach!(m).ffta_observe_native_producer(addr);
@@ -104,25 +116,17 @@ extern "C" fn rt_guard(m: *mut core::ffi::c_void, addr: u32, len: u32, expect: u
     }
     let machine = mach!(m);
     let bus = &mut machine.bus;
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
     let off = (addr & 0x7FFF) as usize;
     let eoff = (addr & 0x3_FFFF) as usize;
-    if addr >> 24 == 3 && off + len as usize <= bus.iwram.len() {
-        for &b in &bus.iwram[off..off + len as usize] {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x1_0000_01b3);
-        }
-    } else if addr >> 24 == 2 && eoff + len as usize <= bus.ewram.len() {
-        for &b in &bus.ewram[eoff..eoff + len as usize] {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x1_0000_01b3);
-        }
+    let n = len as usize;
+    let h = if addr >> 24 == 3 && off + n <= bus.iwram.len() {
+        guard_hash(&bus.iwram[off..off + n])
+    } else if addr >> 24 == 2 && eoff + n <= bus.ewram.len() {
+        guard_hash(&bus.ewram[eoff..eoff + n])
     } else {
-        for i in 0..len {
-            h ^= crate::Bus::read8(bus, addr.wrapping_add(i)) as u64;
-            h = h.wrapping_mul(0x1_0000_01b3);
-        }
-    }
+        let bytes: Vec<u8> = (0..len).map(|i| crate::Bus::read8(bus, addr.wrapping_add(i))).collect();
+        guard_hash(&bytes)
+    };
     if h != expect {
         machine.guard_miss = addr | machine.cpu.thumb() as u32;
         machine.guard_found = h;

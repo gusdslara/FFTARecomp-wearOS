@@ -173,6 +173,9 @@ enum VPhase {
     LineEnd,
 }
 
+/// See [`MemMap::frame_start`].
+pub type FrameStart = Box<dyn Fn(&MemMap) -> bool + Send + Sync>;
+
 pub struct MemMap {
     pub ffta_diagnostics: Option<Box<crate::ffta_log::Diagnostics>>,
     pub bios: Vec<u8>,
@@ -225,6 +228,10 @@ pub struct MemMap {
     pub frame_ready: bool,
     /// Host-only scene skip: retain video timing/DMA/IRQs, omit pixel generation.
     pub skip_render: bool,
+    /// Host-only: called right before line 0 is drawn; its answer goes to `hide_objects`.
+    pub frame_start: Option<FrameStart>,
+    /// Host-only: leave the sprites out of the picture (a shell draws them itself).
+    pub hide_objects: bool,
     pub frames: u64,
 
     /// 240×160 RGB555 output, written per scanline by the PPU.
@@ -363,6 +370,8 @@ impl MemMap {
             vphase: VPhase::Hblank,
             frame_ready: false,
             skip_render: false,
+            frame_start: None,
+            hide_objects: false,
             frames: 0,
             framebuffer: vec![0; VISIBLE_WIDTH * VISIBLE_SCANLINES as usize],
             wide_framebuffer: vec![0; MAX_RENDER_WIDTH * MAX_RENDER_HEIGHT],
@@ -707,6 +716,12 @@ impl MemMap {
                 self.vphase = VPhase::Hblank;
                 self.check_keypad();
                 let line = self.scanline();
+                if line == 0 {
+                    if let Some(callback) = self.frame_start.take() {
+                        self.hide_objects = callback(self);
+                        self.frame_start = Some(callback);
+                    }
+                }
                 let dispstat = self.io[(DISPSTAT & 0x3FF) as usize];
                 let vcount_setting = self.io[(DISPSTAT & 0x3FF) as usize + 1];
                 if line == vcount_setting as u64 && dispstat & 0x20 != 0 {

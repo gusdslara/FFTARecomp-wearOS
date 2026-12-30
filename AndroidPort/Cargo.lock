@@ -326,6 +326,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "recomp-capi"
+version = "0.2.0"
+dependencies = [
+ "gba-core",
+ "recomp-runtime",
+]
+
+[[package]]
 name = "recomp-core"
 version = "0.2.0"
 dependencies = [

@@ -543,7 +543,7 @@ fn emit_block(out: &mut String, b: &Block, view: &crate::analyze::View, chain: O
     }
 
     // RAM-resident blocks were translated from a profiling snapshot;
-    // guard the whole block's content (one FNV-1a hash call) so swapped
+    // guard the whole block's content (one `guard_hash` call) so swapped
     // or overwritten code falls back to the interpreter instead of
     // running stale natives. First/last-word checks proved insufficient:
     // overlays routinely share prologue/epilogue words.
@@ -553,7 +553,7 @@ fn emit_block(out: &mut String, b: &Block, view: &crate::analyze::View, chain: O
         let len = last.addr.wrapping_add(last.size()).wrapping_sub(b.addr);
         match view.bytes(b.addr, len as usize) {
             Some(bytes) => {
-                let hash = crate::fnv64(bytes);
+                let hash = gba_core::capi::guard_hash(bytes);
                 let _ = writeln!(
                     out,
                     "    if (!a->guard(m, 0x{:08x}u, {len}u, 0x{hash:016x}ull)) {{ c[15] = 0x{:08x}u; return a->interp_one(m); }}",

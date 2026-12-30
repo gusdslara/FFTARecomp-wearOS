@@ -562,7 +562,7 @@ fn render_scanline_impl(mem: &mut MemMap, line: usize) {
     let mut obj_line = [OBJ_EMPTY; MAX_RENDER_WIDTH];
     let mut obj_window = [false; MAX_RENDER_WIDTH];
     let mut line_has_semi = false;
-    if dispcnt & 0x1000 != 0 {
+    if dispcnt & 0x1000 != 0 && !mem.hide_objects {
         line_has_semi = render_sprites(mem, dispcnt, line, &mut obj_line, &mut obj_window);
     }
 
@@ -4535,6 +4535,17 @@ fn render_sprites_extent(
     render_sprites_extent_impl::<true>(mem,dispcnt,line,out,window,ex,rw)
 }
 
+/// Disabled, prohibited shape, or no row on `line`.
+#[inline]
+fn object_absent(attrs: &[u8], line: i32) -> bool {
+    let (y, high) = (attrs[0] as i32, attrs[1]);
+    let shape = (high >> 6) as usize;
+    if high & 3 == 2 || shape == 3 { return true; }
+    let height = OBJ_SIZES[shape][(attrs[3] >> 6) as usize].1 << (high & 3 == 3) as i32;
+    let y = if y >= 160 { y - 256 } else { y };
+    line < y || line >= y + height
+}
+
 fn render_sprites_extent_impl<const EARLY_WORLD_CULL:bool>(
     mem: &MemMap,
     dispcnt: u16,
@@ -4562,8 +4573,15 @@ fn render_sprites_extent_impl<const EARLY_WORLD_CULL:bool>(
     // Published host entries are stably sorted. Merge in linear time without
     // scanline allocations; guest OAM and affine words remain live reads.
     let (mut slot, mut cursor, mut replaced) = (0usize, 0usize, false);
+    // Plain guest objects: skip the ones that cannot touch this line before anything else. These are
+    // the same tests as below, valid only when no panel relocates an object's row.
+    let skip_absent = host.is_empty() && !mem.ffta_dialogue.capture && !mem.ffta_dialogue.wide_pass
+        && !mem.ffta_dialogue.separate;
     let expanded = std::iter::from_fn(|| {
         loop {
+            if skip_absent {
+                while slot < 128 && object_absent(&mem.oam[slot * 8..slot * 8 + 4], line) { slot += 1; }
+            }
             if cursor < host.len() && (host[cursor].slot <= slot || slot >= 128) {
                 let sprite = &host[cursor];
                 cursor += 1;
@@ -4795,6 +4813,37 @@ fn render_sprites_extent_impl<const EARLY_WORLD_CULL:bool>(
         } else {
             (0, bw)
         };
+        // Unscaled object, texels straight from VRAM: walk whole tile rows.
+        if !affine && dialogue.is_none() && !stats_body && !party_canvas && !margin_debug().0
+            && !crate::asset_cache::enabled() {
+            let v = if a1 & 0x2000 != 0 { h - 1 - ly } else { ly };
+            let (tv, pv) = ((v / 8) as usize, (v % 8) as usize);
+            let left = x + ex as i32;
+            for column in 0..(w / 8) as usize {
+                let tile = tile_base + tv * row_tiles as usize + column * if eight_bpp { 2 } else { 1 };
+                if bitmap_mode && tile < 512 { continue; }
+                let base = 0x1_0000 + if eight_bpp { tile / 2 * 64 + pv * 8 } else { tile * 32 + pv * 4 };
+                let bytes = if eight_bpp { 8 } else { 4 };
+                if base + bytes > 0x1_8000 { continue; }
+                let row = mem.vram[base..base + bytes].iter().rev().fold(0u64, |r, &b| r << 8 | b as u64);
+                if row == 0 { continue; }
+                for pixel in 0..8i32 {
+                    let index = if eight_bpp { row >> (pixel * 8) & 0xff } else { row >> (pixel * 4) & 0xf } as usize;
+                    if index == 0 { continue; }
+                    let u = column as i32 * 8 + pixel;
+                    let idx = left + if a1 & 0x1000 != 0 { w - 1 - u } else { u };
+                    if !(0..rw as i32).contains(&idx) { continue; }
+                    let idx = idx as usize;
+                    if mode == 2 { window[idx] = true; continue; }
+                    if priority < out[idx].priority {
+                        let color = pal16(mem, 256 + index + if eight_bpp { 0 } else { palette * 16 });
+                        out[idx] = ObjPixel { owner, color, priority, semi: mode == 1 };
+                        any_semi |= mode == 1;
+                    }
+                }
+            }
+            continue;
+        }
         let mut cached_asset_row:Option<(usize,usize,[u16;8])>=None;
         for sample in start..end {
             let (bx,sx) = if let Some(p) = dialogue {
@@ -5082,6 +5131,53 @@ fn compose_into(
     let alpha_possible = blend_mode == 1 && bldcnt & 0x3f != 0 && bldcnt & 0x3f00 != 0;
     if !alpha_possible && !line_has_semi
         && (blend_mode==0 || !obj_line[..rw].iter().any(|o|o.priority!=0xff && o.semi)) {
+        // Whole layers at a time when nothing needs per-pixel bookkeeping.
+        if !trace && coordinates.is_none() && !mem.ffta_surface.capture() && visible.len()==rw {
+            let mut control = [0x3Fu16; MAX_RENDER_WIDTH];
+            if any_window {
+                for (x, control) in control[..rw].iter_mut().enumerate() {
+                    let wx = (x as isize - ex as isize).clamp(0, 239) as u8;
+                    *control = if in_win0_y && in_window_range((win0h >> 8) as u8, win0h as u8, wx) {
+                        winin & 0x3F
+                    } else if in_win1_y && in_window_range((win1h >> 8) as u8, win1h as u8, wx) {
+                        (winin >> 8) & 0x3F
+                    } else if objwin_on && obj_window[x] {
+                        (winout >> 8) & 0x3F
+                    } else {
+                        winout & 0x3F
+                    };
+                }
+            }
+            // Bit of the winning layer, as in BLDCNT (5 = backdrop), and its priority.
+            let mut layer = [0x20u16; MAX_RENDER_WIDTH];
+            let mut depth = [0xFFu16; MAX_RENDER_WIDTH];
+            output.fill(backdrop);
+            for &(bp, bg) in bg_prio.iter().rev() {
+                let bit = 1u16 << bg;
+                for ((((out, layer), depth), &control), &c) in output.iter_mut().zip(&mut layer[..rw])
+                    .zip(&mut depth[..rw]).zip(&control[..rw]).zip(&bg_lines[bg][..rw]) {
+                    let shown = c != TRANSPARENT && control & bit != 0;
+                    *out = if shown { c } else { *out };
+                    *layer = if shown { bit } else { *layer };
+                    *depth = if shown { bp as u16 } else { *depth };
+                }
+            }
+            for ((((out, layer), &depth), &control), obj) in output.iter_mut().zip(&mut layer[..rw])
+                .zip(&depth[..rw]).zip(&control[..rw]).zip(&obj_line[..rw]) {
+                if obj.priority != 0xFF && control & 0x10 != 0 && obj.priority as u16 <= depth {
+                    *out = obj.color;
+                    *layer = 0x10;
+                }
+            }
+            if blend_mode >= 2 && bldcnt & 0x3f != 0 && evy != 0 {
+                for ((out, &layer), &control) in output.iter_mut().zip(&layer[..rw]).zip(&control[..rw]) {
+                    if control & 0x20 != 0 && bldcnt & layer != 0 {
+                        *out = if blend_mode == 2 { brighten(*out, evy) } else { darken(*out, evy) };
+                    }
+                }
+            }
+            return;
+        }
         for x in visible.clone() {
             let wx = (x as isize - ex as isize).clamp(0, 239) as u8;
             let control: u16 = if !any_window {

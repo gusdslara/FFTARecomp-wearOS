@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/armv4t", "crates/gba-core", "crates/recomp-core", "crates/recomp-runtime", "crates/gba-android"]
+members = ["crates/armv4t", "crates/gba-core", "crates/recomp-core", "crates/recomp-runtime", "crates/recomp-capi", "crates/gba-android"]
 default-members = ["crates/gba-android"]
 
 [workspace.package]
