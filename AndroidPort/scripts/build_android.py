@@ -32,19 +32,26 @@ ABIS = {
     'armeabi-v7a': {'rust': 'armv7-linux-androideabi', 'clang': 'armv7a-linux-androideabi24',
                     'interp': '/system/bin/linker',
                     'defines': '#define TCC_TARGET_ARM 1\n#define TCC_ARM_EABI 1\n#define TCC_ARM_VFP 1\n'},
+    'x86_64': {'rust': 'x86_64-linux-android', 'clang': 'x86_64-linux-android24',
+               'interp': '/system/bin/linker64', 'defines': '#define TCC_TARGET_X86_64 1\n'},
 }
+# What the FFTA apps ship. x86_64 (emulators) is for the shells that ask for it (scripts/engine.py).
+APP_ABIS = ('arm64-v8a', 'armeabi-v7a')
 
 
 def run(args, **kwargs):
     subprocess.run([str(a) for a in args], check=True, cwd=ROOT, **kwargs)
 
 
-def build(sdk, ndk, native_only=False, wear=False, release=False):
-    sdk = Path(sdk).resolve()
-    ndk_root = sdk / 'ndk' / ndk
-    bin_dir = ndk_root / 'toolchains/llvm/prebuilt' / HOST_TAG / 'bin'
+def toolchain(sdk, ndk):
+    bin_dir = Path(sdk).resolve() / 'ndk' / ndk / 'toolchains/llvm/prebuilt' / HOST_TAG / 'bin'
     if not bin_dir.is_dir():
         raise RuntimeError(f'NDK toolchain not found: {bin_dir}')
+    return bin_dir
+
+
+def tinycc_source():
+    """Downloads (once), checks and unpacks the pinned TinyCC; returns (source folder, archive)."""
     cache = ROOT / 'target/android-tcc'
     cache.mkdir(parents=True, exist_ok=True)
     archive = cache / 'source.zip'
@@ -68,10 +75,12 @@ def build(sdk, ndk, native_only=False, wear=False, release=False):
         raise RuntimeError('A host gcc or clang is required to build TinyCC c2str')
     run([host_cc, '-DC2STR', source / 'conftest.c', '-o', cache / f'c2str{EXE}'])
     run([cache / f'c2str{EXE}', source / 'include/tccdefs.h', source / 'tccdefs_.h'])
-    env = os.environ.copy()
-    configs = {}
-    for abi, target in ABIS.items():
-        configs[abi] = f'''#define TCC_VERSION "0.9.28-43c7708"
+    return source, archive
+
+
+def tinycc_config(abi):
+    target = ABIS[abi]
+    return f'''#define TCC_VERSION "0.9.28-43c7708"
 {target['defines']}#define TCC_TARGET_ANDROID 1
 #define CONFIG_TCCDIR ""
 #define CONFIG_TCC_SYSINCLUDEPATHS ""
@@ -80,18 +89,38 @@ def build(sdk, ndk, native_only=False, wear=False, release=False):
 #define CONFIG_TCC_ELFINTERP "{target['interp']}"
 #define CONFIG_TCC_PREDEFS 1
 '''
-        (source / 'config.h').write_text(configs[abi])
-        libraries = ROOT / 'android/app/src/main/jniLibs' / abi
-        libraries.mkdir(parents=True, exist_ok=True)
-        run([bin_dir / f'clang{EXE}', f"--target={target['clang']}", '-shared', '-fPIC', '-O2',
-             '-Wl,-z,max-page-size=16384', '-Wl,-soname,libtcc.so', '-o', libraries / 'libtcc.so',
-             source / 'libtcc.c', '-ldl', '-lm'])
-        linker = 'CARGO_TARGET_' + target['rust'].upper().replace('-', '_') + '_LINKER'
-        env[linker] = str(bin_dir / (f"{target['clang']}-clang" + ('.cmd' if WINDOWS else '')))
-        run(['cargo', 'build', '--release', '--locked', '-p', 'gba-android',
-             '--target', target['rust']], env=env)
-        native = ROOT / 'target' / target['rust'] / 'release/libgba_android.so'
-        shutil.copy2(native, libraries / native.name)
+
+
+def build_libraries(bin_dir, source, abi, package, library, destination):
+    """libtcc.so and one Rust cdylib for `abi`, copied to `destination`."""
+    target = ABIS[abi]
+    destination = Path(destination).resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    (source / 'config.h').write_text(tinycc_config(abi))
+    run([bin_dir / f'clang{EXE}', f"--target={target['clang']}", '-shared', '-fPIC', '-O2',
+         '-Wl,-z,max-page-size=16384', '-Wl,-soname,libtcc.so', '-o', destination / 'libtcc.so',
+         source / 'libtcc.c', '-ldl', '-lm'])
+    env = os.environ.copy()
+    prefix = 'CARGO_TARGET_' + target['rust'].upper().replace('-', '_')
+    env[prefix + '_LINKER'] = str(bin_dir / (f"{target['clang']}-clang" + ('.cmd' if WINDOWS else '')))
+    flags = ['-Clink-arg=-Wl,-z,max-page-size=16384', f'-Clink-arg=-Wl,-soname,{library}']
+    if abi == 'armeabi-v7a':  # every 32-bit device this runs on has NEON, as the NDK itself assumes
+        flags.append('-Ctarget-feature=+neon')
+    env[prefix + '_RUSTFLAGS'] = ' '.join(flags)
+    run(['cargo', 'build', '--release', '--locked', '-p', package, '--lib', '--target', target['rust']], env=env)
+    shutil.copy2(ROOT / 'target' / target['rust'] / 'release' / library, destination / library)
+
+
+def build(sdk, ndk, native_only=False, wear=False, release=False):
+    sdk = Path(sdk).resolve()
+    bin_dir = toolchain(sdk, ndk)
+    source, archive = tinycc_source()
+    env = os.environ.copy()
+    configs = {}
+    for abi in APP_ABIS:
+        configs[abi] = tinycc_config(abi)
+        build_libraries(bin_dir, source, abi, 'gba-android', 'libgba_android.so',
+                        ROOT / 'android/app/src/main/jniLibs' / abi)
     # Supply complete upstream source + build settings with the replaceable LGPL library.
     notices = ROOT / 'android/app/src/main/assets/licenses/tinycc'
     notices.mkdir(parents=True, exist_ok=True)
