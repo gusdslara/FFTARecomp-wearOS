@@ -1,21 +1,12 @@
 //! Translates the player's own ROM to C on a computer, so that a slow device receives machine code
 //! already compiled by an optimizing compiler. The output is derived from the game: personal use only.
 //!
-//! usage: rcg-export --rom game.gba --out DIR [--frames N] [--seeds FILE] [--autoplay]
+//! usage: rcg-export --rom game.gba --out DIR [--frames N] [--seeds FILE] [--autoplay] [--write-seeds FILE]
 //!
 //! Writes DIR/*.c (compile them all into one shared library, see `compiler::load_precompiled`).
-use recomp_runtime::{profile, PRECOMPILED_ABI};
+use recomp_runtime::{profile::{self, read_seeds}, PRECOMPILED_ABI};
 use std::{fmt::Write as _, path::PathBuf};
 
-/// `T 08001234` / `A 03001000 [source]` lines (comments with #), as written by the Monkey Ball tools.
-fn read_seeds(text: &str) -> Result<Vec<u32>, String> {
-    text.lines().map(|line| line.split('#').next().unwrap().trim()).filter(|line| !line.is_empty()).map(|line| {
-        let mut words = line.split_whitespace();
-        let thumb = match words.next() { Some("T") => 1, Some("A") => 0, _ => return Err(format!("Bad seed: {line}")) };
-        let address = words.next().ok_or_else(|| format!("Bad seed: {line}"))?;
-        Ok(u32::from_str_radix(address, 16).map_err(|e| format!("{line}: {e}"))? | thumb)
-    }).collect()
-}
 /// Start and A pulses walk through titles and menus; then the d-pad moves around.
 fn autoplay(frame: u64) -> u16 {
     if frame < 240 { return 0x3ff; }
@@ -43,6 +34,7 @@ fn rename(source: &str, part: usize) -> String {
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
+    let mut write_seeds = None;
     let (mut rom, mut out, mut seeds, mut frames, mut script) = (None, None, Vec::new(), 600u64, idle as fn(u64) -> u16);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -52,6 +44,7 @@ fn main() -> Result<(), String> {
             "--frames" => frames = value()?.parse().map_err(|e| format!("--frames: {e}"))?,
             "--seeds" => seeds = read_seeds(&std::fs::read_to_string(value()?).map_err(|e| format!("--seeds: {e}"))?)?,
             "--autoplay" => script = autoplay,
+            "--write-seeds" => write_seeds = Some(PathBuf::from(value()?)),
             _ => return Err(format!("Unknown argument {arg}")),
         }
     }
@@ -64,6 +57,12 @@ fn main() -> Result<(), String> {
     }
     let machine = gba_core::Machine::new(rom);
     let snapshots = profile::run(&machine, &seeds, frames, script, &|message| eprintln!("{message}"));
+    if let Some(path) = &write_seeds {
+        // Cartridge addresses only: RAM code is found where it is, when it is there.
+        let all: std::collections::BTreeSet<u32> = snapshots.iter().flat_map(|s| s.seeds.iter().copied()).filter(|a| a >> 24 == 8).collect();
+        let text: String = all.iter().map(|a| format!("{} {:08x}\n", if a & 1 == 1 { "T" } else { "A" }, a & !1)).collect();
+        std::fs::write(path, text).map_err(|e| e.to_string())?;
+    }
     let mut table = format!(
         "#include <stdint.h>\nstruct RtApi;\ntypedef struct {{ uint32_t key; uint32_t (*func)(const struct RtApi*, void*); }} RcgBlock;\n#define EXPORT __attribute__((visibility(\"default\")))\n\
          EXPORT const uint32_t rcg_abi = {PRECOMPILED_ABI};\nEXPORT const char rcg_rom_sha256[] = \"{digest}\";\n\

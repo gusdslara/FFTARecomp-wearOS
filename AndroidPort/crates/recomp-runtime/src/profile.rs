@@ -112,6 +112,16 @@ impl Overlay {
     }
 }
 
+/// `T 08001234` / `A 03001000 [source]` lines (comments with #), as written by the Monkey Ball tools.
+pub fn read_seeds(text: &str) -> Result<Vec<u32>, String> {
+    text.lines().map(|line| line.split('#').next().unwrap().trim()).filter(|line| !line.is_empty()).map(|line| {
+        let mut words = line.split_whitespace();
+        let thumb = match words.next() { Some("T") => 1, Some("A") => 0, _ => return Err(format!("Bad seed: {line}")) };
+        let address = words.next().ok_or_else(|| format!("Bad seed: {line}"))?;
+        Ok(u32::from_str_radix(address, 16).map_err(|e| format!("{line}: {e}"))? | thumb)
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

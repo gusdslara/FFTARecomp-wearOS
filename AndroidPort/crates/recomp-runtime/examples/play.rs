@@ -1,5 +1,5 @@
 //! Runs a ROM without a screen: timings, per-frame hashes and pictures.
-//! play ROM --frames N [--interp | --library FILE] [--shots DIR] [--hashes FILE] [--adaptive]
+//! play ROM --frames N [--seeds FILE] [--interp | --library FILE] [--shots DIR] [--hashes FILE] [--adaptive]
 use recomp_runtime::{NoHooks, Runner};
 use std::{fmt::Write as _, path::PathBuf};
 fn autoplay(frame: u64) -> u16 {
@@ -10,11 +10,13 @@ fn autoplay(frame: u64) -> u16 {
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let rom = std::fs::read(args.next().ok_or("ROM?")?).map_err(|e| e.to_string())?;
+    let mut seeds = Vec::new();
     let (mut frames, mut interp, mut library, mut shots, mut hashes, mut adaptive) = (3600u64, false, None, None, None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--frames" => frames = args.next().unwrap().parse().unwrap(),
             "--interp" => interp = true,
+            "--seeds" => seeds = recomp_runtime::profile::read_seeds(&std::fs::read_to_string(args.next().unwrap()).map_err(|e| e.to_string())?)?,
             "--adaptive" => adaptive = true,
             "--library" => library = args.next().map(PathBuf::from),
             "--shots" => shots = args.next().map(PathBuf::from),
@@ -26,7 +28,7 @@ fn main() -> Result<(), String> {
     let mut runner = Runner::new(&machine.bus.rom);
     runner.adaptive = adaptive;
     if let Some(library) = &library { runner.load_precompiled(library)?; }
-    else if !interp { runner.prepare(&machine, &[], |_| 0x3ff, &|_| {})?; }
+    else if !interp { runner.prepare(&machine, &seeds, |_| 0x3ff, &|_| {})?; }
     println!("{} blocks, prepared in {} ms", runner.block_count(), runner.prepare_ms);
     let (mut out, mut worst, mut window) = (String::new(), 0f64, std::time::Instant::now());
     let mut last = (0, 0);
