@@ -253,7 +253,7 @@ private fun MainScreen(settings: GameSettings, input: GameInput, setInGame: (Boo
     var playing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(NativeBridge.loadError) }
-    var status by remember { mutableStateOf("Select your unmodified FFTA European (EUR) ROM to begin.") }
+    var status by remember { mutableStateOf("Select your unmodified FFTA ROM (USA or Europe) to begin.") }
     val rom=remember { File(context.filesDir,"ffta.gba").also { PersonalBuild.importRom(context,it) } }
     val save=remember { File(context.filesDir,if(GameBenchmark.isolatedSaves(context))"benchmark.sav" else "ffta.sav") }
     val startup=remember{StartupState(context)}
@@ -345,7 +345,7 @@ private fun MainScreen(settings: GameSettings, input: GameInput, setInGame: (Boo
             } else {
                 startup.setReady(false)
                 mustSelectRom=true
-                status="Select an unmodified FFTA European (EUR) ROM to continue."
+                status="Select an unmodified FFTA ROM (USA or Europe) to continue."
                 switchingRom=true
                 true
             }
@@ -359,7 +359,7 @@ private fun MainScreen(settings: GameSettings, input: GameInput, setInGame: (Boo
                 Text("ANDROID",color=Gold,letterSpacing=3.sp,fontSize=11.sp)
                 HorizontalDivider(color=Gold)
                 Text("Your adventure, a wider view.",fontFamily=FontFamily.Serif,fontSize=20.sp)
-                Text("Select your own unmodified FFTA European (EUR) ROM. The game is compiled locally; your ROM stays on this device.")
+                Text("Select your own unmodified FFTA ROM (USA or Europe). The game is compiled locally; your ROM stays on this device.")
                 Button(onClick={picker.launch(arrayOf("*/*"))},enabled=!busy&&NativeBridge.loadError==null,
                     modifier=Modifier.fillMaxWidth()) { Text(if(available)"Change ROM" else "Select ROM") }
                 Button(enabled=available&&!mustSelectRom&&!busy&&NativeBridge.loadError==null,onClick={
