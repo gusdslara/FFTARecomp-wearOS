@@ -4,7 +4,7 @@ Port Android autocontenido. Puedes mover o subir **esta carpeta completa**
 sin copiar nada de FFTARecomp - Copy ni del proyecto de PC.
 El README permanece en la raiz de esta carpeta para que GitHub lo muestre.
 
-- APK para probar: APK/FFTARecomp-android-arm64-preview.apk.
+- APK para probar: APK/FFTARecomp-android-preview.apk.
 - Interfaz Android / proyecto Android Studio: android/.
 - Motor Rust y recompilador necesarios: crates/.
 - Compilacion y prueba de camara: scripts/.
@@ -13,7 +13,7 @@ El README permanece en la raiz de esta carpeta para que GitHub lo muestre.
 
 ## Compilar desde Windows
 
-Necesitas Rust con aarch64-linux-android, Python 3.9 o posterior, un JDK,
+Necesitas Rust con aarch64-linux-android y armv7-linux-androideabi, Python 3.9 o posterior, un JDK,
 Android SDK con NDK 28.2.13676358, y GCC o Clang en PATH para el host.
 
 Desde esta carpeta en PowerShell:
@@ -23,7 +23,7 @@ Desde esta carpeta en PowerShell:
     python scripts/build_android.py --sdk D:\Android\SDK
 
 Ajusta esas rutas a tu PC. El resultado se deja dentro de APK/.
-El script descarga y verifica TinyCC, compila ARM64, incluye sus avisos
+El script descarga y verifica TinyCC, compila ARM64 y ARMv7, incluye sus avisos
 y codigo fuente requerido, compila la APK y ejecuta las pruebas Kotlin.
 La primera compilacion necesita las dependencias disponibles o conexion.
 

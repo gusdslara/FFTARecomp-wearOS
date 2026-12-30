@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.fftarecomp.port.AspectMode
 import com.fftarecomp.port.GameSurface
 import com.fftarecomp.port.NativeBridge
+import com.fftarecomp.port.PersonalBuild
 import com.fftarecomp.port.VideoOptions
 import com.fftarecomp.port.ViewRequest
 import java.io.File

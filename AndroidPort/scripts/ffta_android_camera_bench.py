@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import time
 
-PACKAGE = "com.fftarecomp.port"
+PACKAGE = "com.gusdslara.fftarecomp"
 DIRECTIONS = [(0x3ef,300),(0x37f,240),(0x3df,540),(0x3bf,360),
               (0x3ef,540),(0x37f,360),(0x3df,540),(0x3bf,360)]
 

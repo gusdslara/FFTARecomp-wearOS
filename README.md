@@ -1,7 +1,7 @@
 <h1 align="center">FFTARecomp for Wear OS</h1>
 
 <p align="center">
-  <b>Final Fantasy Tactics Advance, statically recompiled to native ARM64 code on your smartwatch.</b><br>
+  <b>Final Fantasy Tactics Advance, statically recompiled to native ARM code on your watch or phone, 32 and 64 bits.</b><br>
   No emulator. Round-screen layout, tap &amp; drag controls, rotary crown. Plus the upstream FFTARecomp installers for Windows, Linux and Steam Deck.
 </p>
 
@@ -28,31 +28,31 @@ Grab the files from the **[latest release](https://github.com/gusdslara/FFTAReco
 
 | File | Install on | Notes |
 | --- | --- | --- |
-| `FFTARecomp-wearos-arm64.apk` | Wear OS watch (64-bit) | The game. Package `com.fftarecomp.port.wear`. |
+| `FFTARecomp-wearos.apk` | Wear OS watch, 32 or 64 bits | The game. Package `com.fftarecomp.port.wear`. |
 | `FFTARecomp-wearos-companion.apk` | Android phone paired with the watch | Optional. Sends the ROM over Bluetooth or Wi-Fi. Same package and key as the watch app. |
+| `FFTARecomp-android.apk` | Android 7+ phone or tablet, 32 or 64 bits | The game, played on the phone itself. Package `com.gusdslara.fftarecomp`, so it can sit next to the companion and the upstream app. |
 | `FFTARecomp-windows-x86_64.zip` | Windows 10/11 x64 | Upstream installer: pick your ROM, recompile, play. |
 | `FFTARecomp-linux-x86_64.tar.gz` | Linux x86_64 | Upstream installer (glibc 2.35+). |
 | `FFTARecomp-SteamDeck-linux-x86_64.tar.gz` | Steam Deck | Linux build with the **Y** port-menu shortcut. |
 
 Verify a download with `sha256sum -c SHA256SUMS --ignore-missing`.
 
-For the full **Android phone** port (play on the phone itself), use the upstream [`FFTARecomp-android-arm64.apk`](https://github.com/Jorge262007/FFTARecomp/releases/latest).
+Slow watch or phone? [Build with your own ROM on a computer](#-build-with-your-own-rom-on-a-computer) and skip the compilation on the device.
 
 ## 🗺️ Platform support
 
 | Platform | Status | How |
 | --- | --- | --- |
-| ⌚ Wear OS (arm64-v8a) | ✅ This fork | Release-signed APK |
-| 📱 Android phone | ✅ Companion (ROM sender) here; full game upstream | APK |
+| ⌚ Wear OS (armeabi-v7a and arm64-v8a) | ✅ This fork | Release-signed APK |
+| 📱 Android phone (armeabi-v7a and arm64-v8a) | ✅ Full game and companion (ROM sender) | Release-signed APKs |
 | 🪟 Windows x64 | ✅ Upstream code, built by this repo's CI | `.zip` installer |
 | 🐧 Linux x86_64 / Steam Deck | ✅ Upstream code, built by this repo's CI | `.tar.gz` installer |
 | 🍎 macOS | ❌ Not supported | The runtime C compiler (TinyCC) is only built for Windows (PE) and Linux/Android (ELF) targets; there is no Mach-O backend in the pinned revision. |
 | 📱 iOS / iPadOS | ❌ Not possible | The recompiler compiles code **at runtime** and loads it into executable memory. iOS forbids that for sideloaded apps (no JIT / `dlopen` of generated code without special entitlements), so no `.ipa` is offered. |
-| ⌚ 32-bit Wear OS watches | ❌ Not supported | TinyCC emits ARM64 code, so the watch needs a 64-bit userspace. |
 
 ## ⌚ Wear OS
 
-- **⚙️ Native recompilation on the watch.** First launch analyzes the ROM, emits C for every ARM/Thumb block and compiles it to ARM64 with TinyCC. The compiled cache makes later launches go straight to the game.
+- **⚙️ Native recompilation on the watch.** First launch analyzes the ROM, emits C for every ARM/Thumb block and compiles it to native ARM code (32 or 64 bits) with TinyCC. The compiled cache makes later launches go straight to the game.
 - **🖼️ Undistorted round layout.** The full 240×160 frame drawn as the largest 3:2 picture that fits the round glass: nothing cropped, bent or stretched.
 - **🔍 Three screen presets.** Tap **`M`** to cycle **Whole screen**, **Zoom** (1.15×) and **Strong zoom** (1.30×), remembered between sessions.
 - **🎮 Buttons in the free space.** `L` / `M` / `R` on the top cap, `B` / `>>` / `A` on the bottom cap, `SELECT` / `START` on the side crescents. No button covers a game pixel.
@@ -63,7 +63,7 @@ For the full **Android phone** port (play on the phone itself), use the upstream
 
 ### Requirements
 
-- A Wear OS 3+ watch with a **64-bit (arm64-v8a)** userspace, for example Galaxy Watch 7 / Ultra / 8 or Pixel Watch 3.
+- A Wear OS 3+ watch. 32-bit systems (`armeabi-v7a`, which includes Galaxy Watches with 64-bit processors) and 64-bit ones (`arm64-v8a`) both work.
 - About 40 MB of free storage for the ROM and the compiled cache.
 - Your own unmodified FFTA ROM, **USA** (`AFXE`) or **Europe** (`AFXP`). The Japanese release is not supported by the recompiler.
 
@@ -73,7 +73,7 @@ For the full **Android phone** port (play on the phone itself), use the upstream
 2. From a computer on the same network:
    ```bash
    adb connect <WATCH_IP>:<PORT>
-   adb install FFTARecomp-wearos-arm64.apk
+   adb install FFTARecomp-wearos.apk
    ```
    (Apps such as *Wear Installer* or *Bugjaeger* can do the same from a phone.)
 3. Optional: install `FFTARecomp-wearos-companion.apk` on the paired phone for Bluetooth transfer.
@@ -85,6 +85,21 @@ Keep the watch unlocked with the app on screen during the upload (Wear OS blocks
 > **Upgrading from an older build?** Builds before `v3.1-wear.1` were signed with a debug key. Android refuses to update an app signed with a different key, so **uninstall the old app once** (watch and phone companion) before installing the release. Your ROM and cache are re-created on first launch.
 
 More details: **[Wear OS README](AndroidPort/android/wear/README.md)**.
+
+## 💻 Build with your own ROM on a computer
+
+For a slow watch or phone: the computer does the translation and the compilation, and the app opens straight in the game.
+
+1. Clone this repository: `git clone https://github.com/gusdslara/FFTARecomp-wearOS && cd FFTARecomp-wearOS`
+2. Put your own FFTA `.gba` (USA or Europe, unmodified) in that folder.
+3. Run `./build-with-rom.sh`
+
+The APKs are written to `personal/`. Options: `--target phone|watch`, `--abi arm64-v8a|armeabi-v7a`, `--rom FILE`, and `--install SERIAL` to install on a connected device.
+
+You need Linux, macOS or WSL with Rust (targets `aarch64-linux-android` and `armv7-linux-androideabi`), Python 3.9+, gcc or clang, JDK 17 or 21, and the Android SDK with platform 35 and NDK `28.2.13676358`. The script checks all of it and says what is missing.
+
+> [!WARNING]
+> A personal APK contains your ROM and code made from it. It is for your own use: **do not share or publish it**. It does not auto-update, and it is signed with your debug key unless you set `FFTA_SIGNING_PROPERTIES`, so an app installed from the releases has to be uninstalled first.
 
 ## 🖥️ Desktop (Windows, Linux, Steam Deck)
 
@@ -102,10 +117,10 @@ These are the upstream installers, built from this tree by GitHub Actions.
 
 ## 🔨 Building from source
 
-**Wear OS + companion** (Linux, macOS or Windows host). You need Rust with the `aarch64-linux-android` target, Python 3.9+, JDK 17, and the Android SDK with NDK `28.2.13676358`:
+**Phone, Wear OS + companion** (Linux, macOS or Windows host). You need Rust with the `aarch64-linux-android` and `armv7-linux-androideabi` targets, Python 3.9+, JDK 17, and the Android SDK with NDK `28.2.13676358`:
 
 ```bash
-rustup target add aarch64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi
 cd AndroidPort
 python3 scripts/build_android.py --sdk "$ANDROID_HOME" --wear            # debug-signed APKs in APK/
 FFTA_SIGNING_PROPERTIES=/path/to/release.properties \
@@ -117,16 +132,16 @@ FFTA_SIGNING_PROPERTIES=/path/to/release.properties \
 **Before publishing locally signed APKs** (GitHub Release or `apps.gustavolara.pro`), run the same check CI runs; it fails if a package contains a ROM/save, `gba-pack` output (`translation.dll/.so/.dylib`, `recomp.pack.toml`, `src-c/`) or compiled `.o` objects:
 
 ```bash
-bash scripts/check-no-game-data.sh AndroidPort/APK/FFTARecomp-wearos-*.apk
+bash scripts/check-no-game-data.sh AndroidPort/APK/FFTARecomp-*.apk
 ```
 
-**Auto-update:** the watch and companion APKs carry `AndroidPort/android/gl-updater` (a copy of `apps-hub/android/gl-updater`), which, when the app opens and a newer release build is on `apps.gustavolara.pro`, asks before downloading it and installs it over the current one (same key, data kept). The desktop installers do not auto-update. Publish with `../apps-hub/publish.py android fftarecomp-wearos-wear <watch.apk> --channel wearos` and `../apps-hub/publish.py android fftarecomp-wearos-companion <companion.apk> --channel android`.
+**Auto-update:** the watch, companion and phone APKs carry `AndroidPort/android/gl-updater` (a copy of `apps-hub/android/gl-updater`), which, when the app opens and a newer release build is on `apps.gustavolara.pro`, asks before downloading it and installs it over the current one (same key, data kept). The desktop installers do not auto-update. Publish with `../apps-hub/publish.py android fftarecomp-wearos-wear <watch.apk> --channel wearos` and `../apps-hub/publish.py android fftarecomp-wearos-companion <companion.apk> --channel android`; the phone game is `fftarecomp-phone`.
 
 **Desktop:** on Linux run `bash scripts/package_ffta_linux.sh`; on Windows run `.\build-all.ps1` (see [BUILDING.md](BUILDING.md)).
 
 ## 🤖 CI and releases
 
-- [`build.yml`](.github/workflows/build.yml) runs on every push and pull request: Rust tests, the Linux/Steam Deck and Windows installers, and the Wear OS + companion APKs, with [`scripts/check-no-game-data.sh`](scripts/check-no-game-data.sh) checking that no game data or game-derived code ends up in any package.
+- [`build.yml`](.github/workflows/build.yml) runs on every push and pull request: Rust tests, the Linux/Steam Deck and Windows installers, and the phone, Wear OS and companion APKs, with [`scripts/check-no-game-data.sh`](scripts/check-no-game-data.sh) checking that no game data or game-derived code ends up in any package.
 - [`release.yml`](.github/workflows/release.yml) runs on `v*` tags: it builds every platform and re-runs the game-data check on every asset and attaches the packages plus `SHA256SUMS` to a GitHub Release. APKs are attached only when they are release-signed (signing secrets present); otherwise the maintainer uploads locally signed APKs.
 
 ## ⚖️ Legal
@@ -180,7 +195,7 @@ The sections below come from the upstream README and describe the desktop/Androi
 ### 🎮 Features
 
 - 🤖 **Native Android version,** with touch support that works like the PC mouse support. To enable it, go to **Input > Touchscreen > Touch Controls**.
-- ⌚ **Wear OS version** (64-bit watches), recompiled on the watch with the same core as the Android version, with a round layout, tap & drag controls and the rotary crown. See [AndroidPort/android/wear](AndroidPort/android/wear/README.md).
+- ⌚ **Wear OS version** (32 and 64 bits), recompiled on the watch with the same core as the Android version, with a round layout, tap & drag controls and the rotary crown. See [AndroidPort/android/wear](AndroidPort/android/wear/README.md).
 - 🖱️ **Mouse support:** it doesn't cover the whole game yet, but support keeps expanding. To enable it, go to **Input > Mouse and Keyboard** and turn it on. On Windows, mouse mode comes with its own remappable layout that doesn't affect the keyboard controls.
 - ⚡ **Lightweight install:** the install size is only about 11 MB (it used to be roughly 800 MB), and compile time is about 4 seconds (it used to be roughly 120 seconds).
 - 💬 **Fully reworked game UI and editable text bubbles:** the **Text Bubbles** option in the Settings menu lets you adjust their length and size in-game.
