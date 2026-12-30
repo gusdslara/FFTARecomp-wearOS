@@ -104,8 +104,8 @@ def build_libraries(bin_dir, source, abi, package, library, destination):
     prefix = 'CARGO_TARGET_' + target['rust'].upper().replace('-', '_')
     env[prefix + '_LINKER'] = str(bin_dir / (f"{target['clang']}-clang" + ('.cmd' if WINDOWS else '')))
     flags = ['-Clink-arg=-Wl,-z,max-page-size=16384', f'-Clink-arg=-Wl,-soname,{library}']
-    if abi == 'armeabi-v7a':  # every 32-bit device this runs on has NEON, as the NDK itself assumes
-        flags.append('-Ctarget-feature=+neon')
+    if abi == 'armeabi-v7a':  # NEON and hardware division: the oldest core among 32-bit watches
+        flags.append('-Ctarget-cpu=cortex-a7')
     env[prefix + '_RUSTFLAGS'] = ' '.join(flags)
     run(['cargo', 'build', '--release', '--locked', '-p', package, '--lib', '--target', target['rust']], env=env)
     shutil.copy2(ROOT / 'target' / target['rust'] / 'release' / library, destination / library)
