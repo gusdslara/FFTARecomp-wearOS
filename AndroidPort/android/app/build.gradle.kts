@@ -26,8 +26,8 @@ android {
         applicationId = "com.gusdslara.fftarecomp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 45
-        versionName = "3.1.8"
+        versionCode = 46
+        versionName = "3.1.9"
         // TinyCC emits code for the ABI it was built for, so both are packaged.
         ndk { abiFilters += abis }
         // The public update must not replace a personal build.

@@ -40,8 +40,8 @@ android {
         applicationId = "com.fftarecomp.port.wear"
         minSdk = 30
         targetSdk = 35
-        versionCode = 45
-        versionName = "3.1-wear.8"
+        versionCode = 46
+        versionName = "3.1-wear.9"
         // TinyCC emits code for the ABI it was built for, so both are packaged. Most Galaxy Watches
         // run a 32-bit userspace.
         ndk { abiFilters += abis }
