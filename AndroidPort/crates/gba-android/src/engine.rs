@@ -472,6 +472,37 @@ mod tests {
         assert_eq!(engine.pixels[255*256],0xff000000u32 as i32);
         mem::set_extra(0);mem::set_extra_y(0);
     }
+    /// Any cartridge exercises the recompiler: validates a new ABI on the device itself. Recompiled
+    /// code takes interrupts between blocks, so it is not cycle-exact with the reference. What must
+    /// hold is that every ABI produces the same machine: run it on two and compare GBA_TEST_HASHES.
+    #[test]
+    #[ignore = "requires a native TinyCC library and GBA_TEST_ROM (any GBA ROM)"]
+    fn recompiled_code_hashes_on_any_rom() {
+        use std::fmt::Write;
+        let _lock=VIEW_TEST.lock().unwrap();
+        let rom = std::fs::read(std::env::var_os("GBA_TEST_ROM").expect("GBA_TEST_ROM")).unwrap();
+        let frames:u64=std::env::var("GBA_TEST_FRAMES").ok().and_then(|v|v.parse().ok()).unwrap_or(1800);
+        let mut native = Engine::new(rom);
+        native.adaptive = false; // background compilation would make block boundaries depend on timing
+        native.cache_dir = std::env::var_os("FFTA_ANDROID_CACHE_TEST").map(PathBuf::from);
+        native.prepare().unwrap();
+        let fnv=|h:u64,b:u64|(h^b).wrapping_mul(0x100000001b3);
+        let (mut out,mut total)=(String::new(),0u64);
+        for frame in 0..frames {
+            // Start and A pulses walk through title and menus.
+            KEYS.store(match frame%60 {0..=5=>0x3f7,30..=35=>0x3fe,_=>0x3ff},Ordering::Relaxed);
+            native.frame(1,0,0,false).unwrap();
+            total+=native.frame_ns;
+            let bus=&native.machine.bus;
+            let mut h=bus.framebuffer.iter().fold(0xcbf29ce484222325,|h,&p|fnv(h,p as u64));
+            for part in [&bus.iwram[..],&bus.ewram[..],&bus.vram[..],&bus.oam[..]] {h=part.iter().fold(h,|h,&b|fnv(h,b as u64));}
+            h=native.machine.cpu.regs.iter().fold(h,|h,&r|fnv(h,r as u64));
+            writeln!(out,"{frame} {h:016x} {}",bus.clock).unwrap();
+        }
+        assert!(native.native_blocks>0);
+        if let Some(path)=std::env::var_os("GBA_TEST_HASHES") {std::fs::write(path,out).unwrap();}
+        println!("{frames} frames, {:.2} ms/frame\n{}",total as f64/1e6/frames as f64,native.diagnostics());
+    }
     #[test]
     #[ignore = "requires a native TinyCC library and the user's exact ROM"]
     fn recompiled_ffta_matches_desktop_for_600_frames() {

@@ -44,6 +44,22 @@ mod dispatch_tests {
     }
 }
 
+/// 64-bit helpers of the ARM EABI. TinyCC calls them for shifts, divisions and copies that it does
+/// not expand inline, and the generated code links with -nostdlib, so the host supplies them.
+#[cfg(target_arch = "arm")]
+mod eabi {
+    use std::ffi::{c_char, c_void};
+    macro_rules! helpers {($($name:ident),*) => {
+        extern "C" { $(fn $name();)* }
+        pub fn symbols() -> Vec<(*const c_char, *const c_void)> {
+            vec![$((concat!(stringify!($name),"\0").as_ptr() as *const c_char, $name as *const c_void)),*]
+        }
+    }}
+    helpers!(__aeabi_llsl,__aeabi_llsr,__aeabi_lasr,__aeabi_lmul,__aeabi_ldivmod,__aeabi_uldivmod,
+        __aeabi_idiv,__aeabi_uidiv,__aeabi_idivmod,__aeabi_uidivmod,
+        __aeabi_memcpy,__aeabi_memmove,__aeabi_memset);
+}
+
 type State = *mut c_void;
 static COMPILER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub type BlockFn = extern "C" fn(*const gba_core::capi::RtApi, *mut c_void) -> u32;
@@ -104,6 +120,11 @@ fn build(input: Option<(&Analysis,&View)>, file: Option<&Path>, object: Option<&
         on_error(state, &mut *code.errors as *mut _ as *mut _, error_callback);
         options(state, b"-std=c11 -nostdinc -nostdlib\0".as_ptr() as *const _);
         if output(state, if object.is_some(){3}else{1}) < 0 { return Err(format!("TCC output: {}",code.errors)); }
+        #[cfg(target_arch = "arm")]
+        if object.is_none() {
+            let add = *code._library.get::<unsafe extern "C" fn(State,*const c_char,*const c_void)->c_int>(b"tcc_add_symbol\0").map_err(|e| e.to_string())?;
+            for (name,address) in eabi::symbols() { add(state,name,address); }
+        }
         #[cfg(windows)]
         if object.is_none() {
             // TinyCC's Windows helper also builds the frame (not the OS __chkstk ABI).

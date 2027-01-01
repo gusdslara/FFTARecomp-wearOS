@@ -28,8 +28,9 @@ android {
         targetSdk = 35
         versionCode = 37
         versionName = "3.1-wear"
-        // TinyCC emits ARM64 at runtime, so the watch must run a 64-bit userspace.
-        ndk { abiFilters += "arm64-v8a" }
+        // TinyCC emits code for the ABI it was built for. Most Galaxy Watches run a 32-bit userspace
+        // even on 64-bit processors, so both are packaged.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     buildTypes {
@@ -64,17 +65,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     }
 }
 
-// Debug convenience: a ROM placed in wear/dev-rom/ (git-ignored) is bundled into debug APKs
-// and imported on first launch. Build with -PwearNoRom to get the Wi-Fi/QR transfer instead.
-val devRom = layout.buildDirectory.dir("generated/dev-rom")
-val syncDevRom = tasks.register<Sync>("syncDevRom") {
-    from(file("dev-rom")) { include("*.gba", "*.GBA"); into("devrom") }
-    into(devRom)
-}
-if (!project.hasProperty("wearNoRom")) {
-    android.sourceSets.getByName("debug").assets.srcDir(devRom)
-    tasks.named("preBuild") { dependsOn(syncDevRom) }
-}
+// No build carries a ROM: the watch always asks the player for their own copy.
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
