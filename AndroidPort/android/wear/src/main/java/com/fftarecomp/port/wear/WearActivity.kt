@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 /**
  * Wear OS entry point: imports the player's ROM (Wi-Fi/QR, since Wear OS has no file picker),
  * verifies it and recompiles it on the watch with the same native core as the phone port
- * (NativeBridge.load + NativeBridge.prepare -> TinyCC -> ARM64), then runs it in a round layout.
+ * (NativeBridge.load + NativeBridge.prepare -> TinyCC -> ARM machine code), then runs it in a round layout.
  */
 class WearActivity : Activity(), WatchInput.Actions, Choreographer.FrameCallback {
     private val keys = AtomicInteger(0)
@@ -68,42 +68,37 @@ class WearActivity : Activity(), WatchInput.Actions, Choreographer.FrameCallback
     private fun start() {
         NativeBridge.loadError?.let { showMessage("Native core unavailable", it); return }
         if (NativeBridge.compiled) { showGame(); return }
-        if (!rom.isFile) importBundled()
         if (rom.isFile) prepare() else showTransfer(null)
-    }
-
-    /** Debug builds may carry a ROM from wear/dev-rom/; release builds never do. */
-    private fun importBundled() {
-        val name = runCatching { assets.list("devrom")?.firstOrNull { it.endsWith(".gba", true) } }.getOrNull() ?: return
-        runCatching { assets.open("devrom/$name").use { src -> rom.outputStream().use { src.copyTo(it) } } }
-            .onFailure { rom.delete() }
     }
 
     // ------------------------------------------------------------------ ROM transfer
 
+    /**
+     * Wear OS has no file picker: the player sends their own ROM over Wi-Fi (QR) or over the watch's
+     * own network when there is no router.
+     */
     private fun showTransfer(error: String?) {
         stopInbox()
         val view = RomTransferView(this)
         root.removeAllViews(); root.addView(view)
-        error?.let { view.setStatus(it, 0xFFFF7366.toInt()) }
+        error?.let { view.setStatus(it, RomTransferView.ERR) }
         drop.mkdirs()
-        inbox = RomInbox(this, drop, object : RomInbox.Listener {
-            override fun onServerReady(url: String, qr: Array<BooleanArray>) = view.setQrCode(url, qr)
-            override fun onProgress(percent: Int) = view.setProgress(percent)
-            override fun onError(msg: String) = view.setStatus(msg, 0xFFFF7366.toInt())
-            override fun onFileReceived(file: File) {
-                view.setStatus(RomTransferView.okText(), 0xFF66F28C.toInt())
-                view.postDelayed({
-                    stopInbox()
-                    file.copyTo(rom, overwrite = true)
-                    drop.listFiles()?.forEach { it.delete() }
-                    prepare()
-                }, 600)
-            }
-        }).also { it.start() }
+        inbox = RomInbox(this, drop, view.listener { file ->
+            view.postDelayed({
+                stopInbox()
+                file.copyTo(rom, overwrite = true)
+                RomInbox.deleteTree(drop)
+                prepare()
+            }, 600)
+        }).also { view.bind(it); it.start() }
     }
 
     private fun stopInbox() { inbox?.stop(); inbox = null }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        inbox?.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
 
     // ------------------------------------------------------------------ verify + recompile
 
