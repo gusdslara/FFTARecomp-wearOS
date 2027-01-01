@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>Final Fantasy Tactics Advance, statically recompiled to native ARM code on your watch or phone, 32 and 64 bits.</b><br>
-  No emulator. Round-screen layout, tap &amp; drag controls, rotary crown. Plus the upstream FFTARecomp installers for Windows, Linux and Steam Deck.
+  Round-screen layout, tap &amp; drag controls, rotary crown. Plus the upstream FFTARecomp installers for Windows, Linux and Steam Deck.
 </p>
 
 <p align="center">
@@ -13,14 +13,21 @@
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Kotlin-orange" alt="Rust and Kotlin">
 </p>
 
+**This is a fork of [FFTARecomp](https://github.com/Jorge262007/FFTARecomp) by Jorge Rios**, which is itself built on [gba-recomp](https://github.com/JRickey/gba-recomp) by JRickey. The recompiler, the game work and the desktop installers are theirs: for those, go to the original. Our version adds:
+
+- a **Wear OS front end** for round watches ([`AndroidPort/android/wear`](AndroidPort/android/wear)): touch gestures, crown, screen presets;
+- **32-bit ARM** support, which Galaxy Watches need, next to 64-bit, on the watch and the phone;
+- **ROM transfer to the watch** by QR code, by the watch's own network, or from a [phone companion app](AndroidPort/android/companion);
+- a script to [compile with your own ROM on a computer](#-build-with-your-own-rom-on-a-computer) for slow devices.
+
+> [!IMPORTANT]
+> **Bring your own ROM.** We do not host, include, send or link to ROMs or BIOS files. You need your own legally obtained copy of *Final Fantasy Tactics Advance* (GBA); the app turns *your* ROM into native code on *your* device. See [Legal](#%EF%B8%8F-legal).
+
+**How the game runs:** recompiled on every platform listed here. The app translates the game's code to C and compiles it with TinyCC on your device. The GBA's video, sound and timers are reproduced by a runtime library, and code that the game rewrites in memory, or that is not compiled yet, goes through a built-in interpreter. There is no mGBA or other emulator inside.
+
 <p align="center">
   <img src="AndroidPort/android/wear/watch_fftarecomp_demo.png" alt="FFTARecomp on Wear OS: the recompiled game in an undistorted round layout with buttons in the free space" width="760">
 </p>
-
-This is a fork of **[FFTARecomp](https://github.com/Jorge262007/FFTARecomp)** by Jorge Rios, which is itself built on **[gba-recomp](https://github.com/JRickey/gba-recomp)** by JRickey. The fork adds a **Wear OS front end** ([`AndroidPort/android/wear`](AndroidPort/android/wear)) and a **phone companion app** ([`AndroidPort/android/companion`](AndroidPort/android/companion)) that sends your ROM to the watch. The engine, recompiler and desktop installers are upstream FFTARecomp, rebuilt here by CI.
-
-> [!IMPORTANT]
-> **No game data is included.** You need your own legally obtained copy of *Final Fantasy Tactics Advance* (GBA). The recompiler turns *your* ROM into native code on *your* device. See [Legal](#%EF%B8%8F-legal).
 
 ## 📦 Downloads
 
@@ -49,6 +56,9 @@ Slow watch or phone? [Build with your own ROM on a computer](#-build-with-your-o
 | 🐧 Linux x86_64 / Steam Deck | ✅ Upstream code, built by this repo's CI | `.tar.gz` installer |
 | 🍎 macOS | ❌ Not supported | The runtime C compiler (TinyCC) is only built for Windows (PE) and Linux/Android (ELF) targets; there is no Mach-O backend in the pinned revision. |
 | 📱 iOS / iPadOS | ❌ Not possible | The recompiler compiles code **at runtime** and loads it into executable memory. iOS forbids that for sideloaded apps (no JIT / `dlopen` of generated code without special entitlements), so no `.ipa` is offered. |
+
+> [!NOTE]
+> **What was tested:** the watch app on the Wear OS emulator, and the 32-bit recompiler with its test suite and another GBA game on emulated ARM. Playing FFTA itself on a physical 32-bit watch is not on record yet. Reports with the watch model are welcome.
 
 ## ⌚ Wear OS
 
@@ -270,7 +280,7 @@ Controls can be remapped from the Options Menu.
 
 ### ⚠️ Good to know
 
-- ⚠️ (Upstream desktop note) The USA version of the game is temporarily not supported with the new changes. Your saves are compatible between regions, so there should be no problems: you only need to switch to the European ROM.
+- ⚠️ (Upstream note, about the desktop version) The USA version of the game is temporarily not supported with the new changes. Your saves are compatible between regions, so there should be no problems: you only need to switch to the European ROM.
 - 🚧 This is a work in progress.
 
 ---
