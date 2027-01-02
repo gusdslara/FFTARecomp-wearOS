@@ -11,6 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platform-Wear%20OS%20%7C%20Android%20%7C%20Windows%20%7C%20Linux%20%7C%20Steam%20Deck-blue" alt="Platforms">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Kotlin-orange" alt="Rust and Kotlin">
+  <a href="https://recomp.fyi/game/final-fantasy-tactics-advance-gba"><img src="https://img.shields.io/badge/listed%20on-recomp.fyi-3361d6" alt="Listed on recomp.fyi"></a>
 </p>
 
 **This is a fork of [FFTARecomp](https://github.com/Jorge262007/FFTARecomp) by Jorge Rios**, which is itself built on [gba-recomp](https://github.com/JRickey/gba-recomp) by JRickey. The recompiler, the game work and the desktop installers are theirs: for those, go to the original. Our version adds:
